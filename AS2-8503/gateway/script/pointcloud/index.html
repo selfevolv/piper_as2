@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AS2 点云</title>
+<link rel="icon" href="data:,">
+<style>
+  :root { color-scheme: dark; font: 14px system-ui, sans-serif; background: #111b2b; color: #e7edf8; }
+  * { box-sizing: border-box; }
+  body { margin: 0; min-height: 100dvh; display: grid; grid-template-rows: auto minmax(260px, 1fr) auto auto; }
+  header, footer { display: flex; align-items: center; justify-content: space-between; gap: 8px 22px; flex-wrap: wrap; padding: 12px clamp(12px, 3vw, 36px); background: #172337; }
+  header { border-bottom: 1px solid #36465a; }
+  h1 { font-size: 18px; margin: 0; font-weight: 650; white-space: nowrap; }
+  header div { display: flex; align-items: center; gap: 12px; }
+  #status { display: flex; align-items: center; gap: 7px; }
+  #status::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: #efbf7c; }
+  #status[data-state="live"]::before { background: #78d7b6; }
+  #status[data-state="error"]::before, #status[data-state="stale"]::before { background: #f29e98; }
+  button { min-height: 36px; padding: 0 12px; border: 1px solid #485e76; background: #24364d; color: inherit; border-radius: 6px; font: inherit; cursor: pointer; }
+  button:hover { background: #344c66; }
+  :focus-visible { outline: 2px solid #7edadb; outline-offset: -2px; }
+  main { position: relative; min-height: 260px; display: grid; }
+  canvas { position: absolute; width: 100%; height: 100%; touch-action: none; cursor: grab; }
+  canvas:active { cursor: grabbing; }
+  #notice { margin: auto; z-index: 1; max-width: 85%; pointer-events: none; padding: .6em .9em; background: #172337; color: #ebd4ae; }
+  footer { border-top: 1px solid #36465a; color: #bcc9d9; font-size: 12px; font-variant-numeric: tabular-nums; }
+  #topic { overflow-wrap: anywhere; }
+  #legend { white-space: nowrap; }
+  .robot-state { padding: 12px clamp(12px, 3vw, 36px); border-top: 1px solid #36465a; background: #172337; }
+  .robot-state h2 { display: inline; margin: 0 12px 0 0; font-size: 15px; }
+  #robot-state-status { color: #efbf7c; font-size: 12px; }
+  #robot-state-status[data-state="live"] { color: #78d7b6; }
+  .robot-state dl { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 195px), 1fr)); gap: 10px 18px; margin: 9px 0 0; }
+  .robot-state dt { color: #bcc9d9; font-size: 12px; }
+  .robot-state dd { margin: 3px 0 0; font-variant-numeric: tabular-nums; }
+  .x { color: #f3a0a6; } .y { color: #95debb; } .z { color: #9bc4ff; }
+  header div { flex-wrap: wrap; gap: 8px; }
+  #notice { text-align: center; border-radius: 8px; line-height: 1.7; }
+  .robot-state dl { grid-template-columns: repeat(auto-fit,minmax(min(100%,220px),1fr)); }
+  .robot-state dd { font: 14px/1.5 Consolas,monospace; }
+  .robot-state dt { margin-top: 3px; }
+  #source { font-size: 12px; color: #a9c0d6; overflow-wrap: anywhere; margin: 6px 0; }
+  #help { position: absolute; bottom: 10px; left: 14px; color: #a9c0d6; font-size: 12px; pointer-events: none; }
+  @media(max-width:700px) { header,footer,.robot-state { padding: 12px; } }
+</style>
+<header>
+  <h1>雷达点云</h1>
+  <div><span id="status" role="status">正在连接</span><button id="top" type="button">俯视</button><button id="side" type="button">侧视</button><button id="reset" type="button">重置视角</button></div>
+</header>
+<main>
+  <canvas id="cloud" tabindex="0" aria-label="三维点云，拖动或使用方向键旋转，滚轮或加减键缩放"></canvas>
+  <span id="help">拖动旋转 · 滚轮缩放</span>
+  <p id="notice" hidden></p>
+</main>
+<section class="robot-state" aria-labelledby="robot-state-title">
+  <h2 id="robot-state-title">机械狗状态</h2>
+  <span id="robot-state-status" role="status">等待状态数据</span>
+  <p id="source"></p>
+  <dl>
+    <div><dt>消息时间 stamp（秒 + 纳秒）</dt><dd id="robot-stamp">—</dd></div>
+    <div><dt>横滚 / 俯仰 / 偏航（°）</dt><dd id="robot-rpy">—</dd></div>
+    <div><dt>机载估计位置 X / Y / Z（米）</dt><dd id="robot-position">—</dd></div>
+    <div><dt>IMU 角速度 X / Y / Z（rad/s）</dt><dd id="robot-gyro">—</dd></div>
+    <div><dt>IMU 加速度 X / Y / Z（m/s²）</dt><dd id="robot-accel">—</dd></div>
+  </dl>
+</section>
+<footer>
+  <span id="topic"></span>
+  <span id="stats"></span>
+  <span id="legend" aria-label="坐标轴，X 红，Y 绿，Z 蓝">
+    坐标轴 <b class="x">X</b> <b class="y">Y</b> <b class="z">Z</b> ／ 米
+  </span>
+</footer>
+<script src="/viewer.js" defer></script>
+</html>
