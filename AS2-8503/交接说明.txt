@@ -1,0 +1,25 @@
+﻿自进化科技训练平台 · AS2 机械狗测试模块
+目标仓库 piper_master_slave_data_collection，基于 xd 工作区 ffd0586。交接包仅包含集成改动和设备侧服务。
+入口：真机设备 → 设备测试 → 机械狗测试。与机械臂状态、机械臂测试、相机测试同级。平台负责导航、设置和提示，模块内部切换监测总览、动作控制、点云与状态、前置相机。
+
+平台同事
+在目标仓库干净的开发分支操作，解压包放在仓库外。从仓库根目录执行
+python3 /实际路径/AS2-8503/install.py .
+git status --short
+npm --prefix frontend run build
+安装脚本核对源码锚点后新增 As2DevicePanel.vue，并修改 BeforeView.vue、App.vue、types.ts、useRoutes.ts、hints.ts。发现旧版或重复安装会中止。请审阅变更，按平台正常发布流程合并。回退时还原本次集成提交。
+发布后进入 /before/as2。仅在 Piper 真机设备测试内显示。AS2 字段解释沿用 InfoHint 和设置页。当前未发布到共享环境。
+
+操作员电脑
+gateway 仅提供嵌入内容和设备数据，使用浏览器所在电脑的 127.0.0.1:8765。旧版占用该端口时先退出旧服务。平台页与本机服务都要运行。默认允许的嵌入来源为 http://192.168.1.189:8503 和 http://127.0.0.1:8503。
+在 gateway 目录，Python 3.12 演示命令如下
+python script/as2-pointcloud.py --preview --port 8765
+从平台的机械狗测试标签查看。演示显示合成点云和状态，相机离线，控制禁用。若浏览器拦截局域网页面访问本机，可通过团队已授权的 SSH 配置转发平台
+ssh -N -L 8503:127.0.0.1:8503 xd
+再从 http://127.0.0.1:8503/before/as2 登录平台。切换模式时停止上一个网关，启动新模式后点重新连接。
+真机 Windows 需 Python 3.12、NumPy 2、Cyclone DDS、pyproject.toml 锁定的宇树 SDK。激活依赖环境后在 gateway 下按实际网卡和发现地址运行
+.\device.ps1 -LocalAddress 192.168.123.222 -Peer 192.168.123.161:60361
+机载端复用现有控制和相机服务。若未运行，在装有 AS2 SDK 的机载环境分别执行 python3 web/server.py --interface eth0 和 python3 web/server.py --camera-only --interface eth0，网卡按实际值填写。电脑端转发
+ssh -N -L 8766:127.0.0.1:8766 -L 8767:127.0.0.1:8767 unitree@192.168.123.18
+控制快捷键需先在动作面板内获得焦点。设备模式仅表示网关模式，各路连接看各自指示。侧栏切换和离开动作面板时检查停止响应。
+验证范围：xd 临时副本 vue-tsc 与 vite build 通过。待平台浏览器联调、现场点云和相机同步显示、断流恢复、真机动作及停止验收。当前显示单帧雷达与机载位置，累计地图和 SLAM 轨迹待接入。

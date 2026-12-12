@@ -1,0 +1,34 @@
+      <section class="control-card" aria-labelledby="control-heading">
+        <div class="section-head">
+          <h2 id="control-heading">键盘遥操</h2>
+          <div class="control-header-actions">
+            <button type="button" id="refresh">刷新状态</button>
+            <button type="button" id="emergency-stop" class="emergency-stop" aria-keyshortcuts="Escape">即停 <kbd>Esc</kbd></button>
+          </div>
+        </div>
+        <dl class="device-status">
+          <div><dt>控制服务</dt><dd><span class="pill" id="connection" role="status">未确认</span></dd></div>
+          <div>
+            <dt>动作状态</dt>
+            <dd aria-live="polite"><span id="posture">—</span><small id="posture-hint" hidden>按 3 平衡站立后可移动</small></dd>
+          </div>
+        </dl>
+        <p class="instructions">点按移动键可微调，长按可持续移动，松开停止。空格停止移动，Esc 即停。快捷键仅在动作控制页生效。</p>
+        <div class="device-controls" id="device-controls" tabindex="0" role="group" aria-label="AS2 键盘控制">
+          <div class="keyboard-toolbar">
+            <div class="keyboard-legend" aria-label="按键分类">
+              <span class="translation">移动与转向</span>
+              <span class="rotation">机身调节</span>
+              <span class="workflow">姿态与步态</span>
+              <span class="gripper">停止与阻尼</span>
+            </div>
+            <button class="stop-button" type="button" data-command="stop" disabled>停止移动</button>
+          </div>
+          <div class="keyboard-scroll" tabindex="0" role="region" aria-label="QWERTY 键盘布局与实时按键状态">
+            <div class="keyboard">
+              <div class="keyboard-main" id="keyboard-main"></div>
+            </div>
+          </div>
+        </div>
+      </section>
+      <p class="notice" id="notice" aria-live="polite"></p>
