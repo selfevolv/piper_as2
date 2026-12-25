@@ -8,6 +8,8 @@ import sys
 import importlib.util
 import json
 from pathlib import Path
+from tempfile import TemporaryDirectory
+from concurrent.futures import Future
 import unittest
 
 spec = importlib.util.spec_from_file_location('onboard_navigation', Path(__file__).parents[2]/'onboard/navigation/mission/navigation.py')
@@ -16,6 +18,18 @@ spec.loader.exec_module(module)
 
 
 class DiagnosticsTests(unittest.TestCase):
+    def test_stop_response_belongs_to_current_request(self):
+        d = nav_diagnostics.MotionDiagnostics()
+        d.authorization(NS(data=json.dumps(dict(enabled=False, stopToken='first', stopResponse=0))))
+        def drive(token):
+            return d.snapshot('paused', 'task', 'office', token)['motion']['drive']
+        self.assertTrue(drive('first')['stopMatched'])
+        self.assertEqual(drive('first')['stopResponse'], 0)
+        self.assertNotIn('stopToken', drive('first'))
+        for token in (None, 'second'):
+            self.assertFalse(drive(token)['stopMatched'])
+            self.assertIsNone(drive(token)['stopResponse'])
+
     def test_segments_and_authorization(self):
         d = nav_diagnostics.MotionDiagnostics()
         d.snapshot('starting', 'private', 'office')
@@ -50,8 +64,17 @@ class DiagnosticsTests(unittest.TestCase):
                    'nav_drive': nav_drive, 'nav_diagnostics': nav_diagnostics}
         with patch.dict(sys.modules, modules), patch.object(nav_drive, 'request'), \
                 patch.object(nav_diagnostics, 'publication_observer', return_value=events.append):
-            publish = nav_boundary.vendor(node, None)
-            publish([1003, {}, 1, False])
+            replies = []
+            publish = nav_boundary.vendor(node, replies.append)
+            publish([1003, {}, 1, False, 17])
+            reply = node.create_subscription.call_args.args[2]
+            identity = NS(api_id=1003, id=-1)
+            response = NS(header=NS(identity=identity, status=NS(code=0)))
+            reply(response)
+            self.assertFalse(replies)
+            identity.id = node.create_publisher.return_value.publish.call_args.args[0].header.identity.id
+            reply(response)
+            self.assertEqual(replies, [[17, 0]])
             values = dict(x=.1, y=0., z=0.)
             publish([1008, values, 0, True])
             node.create_publisher.return_value.publish.side_effect = RuntimeError
@@ -176,16 +199,115 @@ class PatrolTests(unittest.TestCase):
         nav.relocalizing = None
         nav.diagnostics = nav_diagnostics.MotionDiagnostics()
         module.Patrol.__init__(nav, self.transport, self.messages.append, lambda: self.map)
-        nav.maps = NS(command=lambda data: None)
+        future = Future()
+        future.set_result(None)
+        nav.maps = NS(prepare=lambda data:future, finish=lambda f:f.result())
+        nav.map_done, nav.report = Mock(), Mock()
         nav.task_map, nav.home = self.map, [1, 2, 0]
         nav.phase, nav.route = 'paused', module.Route([[3, 4, 0]])
-        nav.dispatch(dict(op='map_commit', mapId=self.map))
+        nav.dispatch(dict(id='a', op='map_commit', mapId=self.map))
+        nav.finish_map()
         self.assertEqual(nav.phase, 'paused')
         self.assertEqual(nav.home, [1, 2, 0])
-        nav.dispatch(dict(op='map_commit', mapId='map-b'))
+        nav.dispatch(dict(id='b', op='map_commit', mapId='map-b'))
+        nav.finish_map()
         self.assertEqual(nav.phase, 'idle')
         self.assertIsNone(nav.home)
         self.assertFalse(nav.route.points)
+
+    def test_fault_retires_old_action_and_does_not_replay_motion(self):
+        callbacks, commands = [], []
+        self.transport.start = lambda point, *args: callbacks.append(args)
+        self.p.drive = commands.append
+        self.p.driver_pid = 81
+        self.start()
+        callbacks[0][0](1)
+        callbacks[0][1]('')
+        self.p.interrupt('scan_planner_node exited (-11)')
+        self.assertEqual(self.p.phase, 'interrupted')
+        self.assertFalse(self.p.pending)
+        self.assertEqual([c['op'] for c in commands], ['enable','stop'])
+        self.assertEqual(commands[-1]['processId'], 81)
+        self.p.driver_pid = 93
+        self.command('resume')
+        callbacks[1][0](2)  # old server replies after the replacement starts
+        callbacks[1][1]('')
+        self.assertEqual(self.transport.cancelled, [2])
+        self.assertEqual(self.p.route.completed, 1)
+        self.assertEqual(len(commands), 2)
+        callbacks[2][0](3)
+        self.assertEqual(commands[-1]['processId'], 93)
+        self.assertNotEqual(commands[-1]['taskid'], commands[0]['taskid'])
+        self.command('stop')
+        callbacks[2][1]('')
+        self.assertEqual(self.p.phase, 'stopped')
+        self.assertFalse(self.p.route.points)
+
+    def test_bridge_restart_restores_progress_but_not_authority(self):
+        desired = dict(id=self.map, version='a'*64)
+        self.p.maps = NS(desired_map=desired)
+        with TemporaryDirectory() as tmp:
+            file = Path(tmp)/'patrol.json'
+            self.p.restore_progress(file, desired)
+            self.command('start', mapId=self.map, waypoints=[[1,2,None],[3,4,0]],
+                         loops=2, returnPose=[0,0,0])
+            self.transport.started[0][1]('')
+            self.assertNotIn(self.p.drive_task, file.read_text())
+            new = module.Patrol(self.transport, self.messages.append, lambda:self.map)
+            new.restore_progress(file, desired)
+            self.assertEqual(new.route.snapshot(), self.p.route.snapshot())
+            self.assertEqual(new.phase, 'interrupted')
+            self.assertTrue(new.review)
+            self.assertIsNone(new.drive_task)
+            self.assertEqual(len(self.transport.started), 2)
+            new.dispatch(dict(op='resume'))
+            self.assertEqual(self.transport.started[-1][0], [3,4,0])
+            self.assertNotEqual(new.drive_task, self.p.drive_task)
+            other = module.Patrol(self.transport, self.messages.append, lambda:self.map)
+            other.restore_progress(file, dict(desired, version='b'*64))
+            self.assertIsNone(other.route.target)
+            self.assertFalse(file.exists())
+
+    def test_bridge_timer_recovers_service_without_a_client_or_motion_replay(self):
+        nav = module.Navigation.__new__(module.Navigation)
+        commands = []
+        module.Patrol.__init__(nav, self.transport, self.messages.append,
+                               lambda:nav.maps.active_map_id, commands.append)
+        target = dict(id=self.map, version='b'*64)
+        nav.diagnostics = nav_diagnostics.MotionDiagnostics()
+        nav.local_view = Mock()
+        nav.local_view.snapshot.return_value = {}
+        nav.display = Mock(map_id=None)
+        self.transport.goal_stamp = (1,0)
+        nav.instance = 'run'
+        nav.driver_pid = 71
+        nav.fault_id = nav.relocalizing = nav.frame_source = None
+        nav.recovery_enabled = True
+        nav.frame_error = ''
+        state = dict(runtimeId='run', desiredMap=target, phase='ready', runtime=dict(phase='ready'))
+        nav.maps = NS(desired_map=target, active_map_id=self.map, upload=None, runtime=None,
+                      tick=Mock(return_value=state), snapshot=lambda:state)
+        nav.dispatch(dict(op='start',mapId=self.map,waypoints=[[1,2,0]]))
+        nav.maps.active_map_id = None
+        state.update(phase='recovering',runtime=dict(phase='recovering',faultId='crash',error='SCAN'))
+        nav.tick()
+        nav.tick()
+        report = json.loads(self.messages[-1].removeprefix('AS2NAV '))
+        self.assertEqual(report['task']['phase'], 'interrupted')
+        self.assertEqual(report['task']['waypoints'], [[1,2,0]])
+        self.assertIsNone(report['mapId'])
+        self.assertEqual([cmd['op'] for cmd in commands], ['enable','stop'])
+        nav.maps.active_map_id = self.map
+        state.update(phase='ready',runtime=dict(phase='ready',driverPid=91))
+        nav.tick()
+        self.assertTrue(nav.snapshot()['available'])
+        self.assertEqual(nav.phase,'interrupted')
+        self.assertEqual(len(self.transport.started),1)
+        self.assertEqual(nav.maps.tick.call_count,3)
+        nav.dispatch(dict(op='stop'))
+        nav.tick()
+        self.assertFalse(nav.route.points)
+        self.assertEqual(nav.phase,'stopped')
 
     def test_path_is_scoped_to_current_goal_and_map(self):
         self.start()
@@ -278,9 +400,12 @@ class PatrolTests(unittest.TestCase):
         self.assertEqual(len(self.transport.started), 1)
 
     def test_stop_during_pause_does_not_cancel_twice_or_forget_home(self):
+        commands = []
+        self.p.drive = commands.append
         self.start()
         self.command('pause')
         self.command('stop')
+        self.assertEqual(commands[-1]['stopToken'], commands[-2]['stopToken'])
         self.assertEqual(self.transport.cancelled, [1])
         self.assertTrue(self.p.pending)
         self.transport.started[0][1]('cancelled')
@@ -290,6 +415,8 @@ class PatrolTests(unittest.TestCase):
 
     def test_old_cancel_response_cannot_fail_resumed_goal(self):
         replies = []
+        commands = []
+        self.p.drive = commands.append
         self.transport.cancel = lambda handle, reply: replies.append(reply)
         self.start()
         self.command('pause')
@@ -299,6 +426,9 @@ class PatrolTests(unittest.TestCase):
         state = self.p.snapshot()
         self.assertEqual((state['phase'], state['error'], state['completed']), ('running', '', 0))
         self.assertFalse(state['cancelling'])
+        self.assertIsNone(self.p.stop_token)
+        self.command('stop')
+        self.assertNotEqual(commands[1]['stopToken'], commands[-1]['stopToken'])
 
     def test_only_current_station_can_update_feedback_or_advance(self):
         callbacks = []

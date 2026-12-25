@@ -1,4 +1,5 @@
 <script setup>
+import Button from '../../shared/ui/Button.vue'
 import {computed, inject, ref} from 'vue'
 const live = inject('live')
 const {choices, dialog, file, resultText, errorText, applying, operation, cancel, choose, submit} = inject('controls').shortcuts
@@ -11,8 +12,8 @@ const colors = [['r', '红', 25], ['g', '绿', 118], ['b', '蓝', 255]]
 <div class="extra" id="more-settings">
   <section class="control-card sdk-panel" id="sdk-panel" aria-label="组合键">
     <div class="ws-switch sdk-tabs" role="group" aria-label="组合键分类">
-      <button v-for="(row,i) in choices" :key="row.tab" type="button" :aria-pressed="active===i"
-              :title="row.title" @click="active=i">{{row.tab}}</button>
+      <Button size="sm" variant="outline" v-for="(row,i) in choices" :key="row.tab" type="button" :aria-pressed="active===i"
+              :title="row.title" @click="active=i">{{row.tab}}</Button>
     </div>
     <div id="sdk-rows">
       <div v-for="(row,i) in choices" :key="row.title" v-show="active===i" class="sdk-row" role="group" :aria-label="row.title">
@@ -66,8 +67,8 @@ const colors = [['r', '红', 25], ['g', '绿', 118], ['b', '蓝', 255]]
       <p id="sdk-error" role="alert">{{ errorText }}</p>
       <div class="sdk-actions">
         <button type="button" id="sdk-lock" v-if="live.panel.lease" @click="cancel();live.lock()">停止并锁定</button>
-        <button type="button" id="sdk-cancel" autofocus @click="cancel">取消</button>
-        <button type="submit" id="sdk-apply" :disabled="applying">{{ draft.moving ? '确认' + draft.label : '确认发送' }}</button>
+        <Button size="sm" variant="ghost" type="button" id="sdk-cancel" autofocus @click="cancel">取消</Button>
+        <Button size="sm" type="submit" id="sdk-apply" :disabled="applying">{{ draft.moving ? '确认' + draft.label : '确认发送' }}</Button>
       </div>
     </form>
   </dialog>

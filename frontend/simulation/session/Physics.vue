@@ -1,4 +1,6 @@
 <script setup>
+import Button from '../../shared/ui/Button.vue'
+import {Timer,Square,ChevronsDown} from '@lucide/vue'
 import ResizeGrip from '../../navigation/map/ResizeGrip.vue'
 import SimulationRecorder from '../evaluation/SimulationRecorder.vue'
 import SimulationTabs from './SimulationTabs.vue'
@@ -138,30 +140,30 @@ onBeforeUnmount(()=>{
     <section class="experiment-view">
       <TwinPanel :piper="frame.piper" home-label="视角复位" :title="frame.piper?'AS2 × PiPER · MuJoCo':'AS2 · MuJoCo'" @target="arm?.drag($event)" :mode="active?'动力学反馈':'模型预览'" ref="twin" physical
         :angles="active?orientation(frame.quaternion_wxyz):'横滚 —　俯仰 —　偏航 —'" />
-      <div class="transport" id="transport">
+      <div class="transport" role="group" aria-label="仿真播放控制" id="transport">
         <template v-if="!active">
-          <button data-op="start" :disabled="disabled('start')" @click="exchange('start')" class="ws-action primary">
+          <Button size="sm" data-op="start" :disabled="disabled('start')" @click="exchange('start')">
             <SvgIcon name="lab"/>{{pending==='start'?'加载中…':'加载 AS2'}}
-          </button>
-          <button data-op="start_piper" :disabled="disabled('start_piper')" @click="exchange('start_piper')" class="ws-action">
+          </Button>
+          <Button size="sm" variant="outline" data-op="start_piper" :disabled="disabled('start_piper')" @click="exchange('start_piper')">
             {{pending==='start_piper'?'加载中…':'加载 AS2 + PiPER'}}
-          </button>
+          </Button>
         </template>
         <template v-else>
-          <button data-op="resume" :disabled="disabled('resume')" @click="exchange('resume')" class="ws-action" :class="{primary:!running}">
+          <Button size="sm" :variant="running?'outline':'default'" data-op="resume" :disabled="disabled('resume')" @click="exchange('resume')" :class="{primary:!running}">
             <SvgIcon name="play"/>运行
-          </button>
-          <button class="ws-action" data-op="slow" :disabled="disabled('slow')" @click="exchange('slow')">慢放 0.2×</button>
-          <button data-op="pause" :disabled="disabled('pause')" @click="exchange('pause')" class="ws-action" :class="{primary:running}">
+          </Button>
+          <Button size="sm" variant="outline" data-op="slow" :disabled="disabled('slow')" @click="exchange('slow')"><ChevronsDown/>慢放 0.2×</Button>
+          <Button size="sm" :variant="running?'default':'outline'" data-op="pause" :disabled="disabled('pause')" @click="exchange('pause')" :class="{primary:running}">
             <SvgIcon name="pause"/>暂停
-          </button>
-          <button class="ws-action" data-op="step" :disabled="disabled('step')" @click="exchange('step')">
+          </Button>
+          <Button size="sm" variant="outline" data-op="step" :disabled="disabled('step')" @click="exchange('step')">
             <SvgIcon name="nextFrame"/>单步
-          </button>
-          <button class="ws-action" data-op="reset" :disabled="disabled('reset')" @click="exchange('reset')">
+          </Button>
+          <Button size="sm" variant="outline" data-op="reset" :disabled="disabled('reset')" @click="exchange('reset')">
             <SvgIcon name="reset"/>重置
-          </button>
-          <button class="ws-action" data-op="stop" :disabled="disabled('stop')" @click="exchange('stop')">停止</button>
+          </Button>
+          <Button size="sm" variant="outline" data-op="stop" :disabled="disabled('stop')" @click="exchange('stop')"><Square/>停止</Button>
         </template>
       </div>
     </section>
@@ -169,7 +171,7 @@ onBeforeUnmount(()=>{
     <section class="instrument" data-resize-panel>
       <div class="bar"><h2>{{frame.piper?'全身协同':active?'无驱动落地':'仿真状态'}}</h2><span v-if="phase" id="phase" :data-state="error?'error':frame.status" role="status" v-text="phase"></span></div>
       <div class="clockline">
-        <div>仿真时间 <b id="simTime">{{active?frame.time.toFixed(3):'—'}}</b><span v-if="active"> 秒</span></div>
+        <div><Timer :size="16"/>仿真时间 <b id="simTime">{{active?frame.time.toFixed(3):'—'}}</b><span v-if="active"> 秒</span></div>
         <span v-if="active" id="simFrame">第 {{frame.frame}} 帧</span>
       </div>
       <PiperPanel v-if="frame.piper" ref="arm" :key="frame.instance" :state="frame.piper" v-model:layers="layers" @command="control"/>
@@ -189,3 +191,12 @@ onBeforeUnmount(()=>{
   </div>
   <div id="physicsNote" :class="{warn:!!error}" role="status" v-text="error"></div>
 </template>
+
+<style scoped>
+.experiment .clockline>div{display:flex;align-items:center;gap:5px}
+.experiment .instrument .readings{gap:1px;padding:0;border:1px solid var(--edge);border-radius:10px;overflow:hidden;background:var(--edge)}
+.experiment .readings>div{background:var(--field);padding:10px 14px}
+.experiment .readings dd{font-variant-numeric:tabular-nums}
+.experiment #transport [data-op=stop]{color:var(--danger);background:color-mix(in srgb,var(--danger) 8%,var(--panel));border-color:color-mix(in srgb,var(--danger) 30%,var(--edge))}
+.experiment #transport [data-op=stop]:enabled:hover{background:color-mix(in srgb,var(--danger) 18%,var(--panel))}
+</style>

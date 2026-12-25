@@ -1,4 +1,6 @@
 <script setup>
+import Button from '../ui/Button.vue'
+
 import {computed,nextTick,ref,watch} from 'vue'
 import {useElementSize,useEventListener} from '@vueuse/core'
 import {SvgIcon} from '../../app/workspace.js'
@@ -9,6 +11,8 @@ const props=defineProps({views:{type:Array,required:true},storageKey:{type:Strin
 const emit=defineEmits(['visibility-change'])
 const root=ref(),popup=ref(),anchor=ref(),menu=ref(''),focus=ref(''),state=ref()
 const ids=computed(()=>props.views.map(v=>v.id))
+const capacity=Math.max(...layouts.map(([, ,count])=>count))
+const full=computed(()=>state.value.ids.length>=capacity)
 const key=computed(()=>'as2.views.'+props.storageKey)
 const {width}=useElementSize(root)
 const visible=computed(()=>focus.value?[focus.value]:state.value.ids)
@@ -43,7 +47,10 @@ function toggle(id){
 function reveal(id){
   if(visible.value.includes(id))return
   focus.value=''
-  if(!state.value.ids.includes(id))toggle(id)
+  if(!state.value.ids.includes(id)){
+    if(full.value)replaceView(state.value,state.value.ids.at(-1),id)
+    else toggle(id)
+  }
 }
 defineExpose({reveal})
 function zoom(id){
@@ -136,23 +143,23 @@ function step(e,axis){
   <div ref="root" class="viewDeck" :data-layout="state.layout">
     <Teleport :to="toolbar||'body'" :disabled="!toolbar" defer>
       <span class="viewTools deckEntry" :class="{floating:!toolbar}">
-        <button type="button" aria-label="视图" :aria-expanded="menu==='layout'" @click="open($event,'layout')">
+        <Button variant="ghost" size="sm" type="button" aria-label="视图" :aria-expanded="menu==='layout'" @click="open($event,'layout')">
           <SvgIcon name="cards"/>视图<span class="chevron" aria-hidden="true"></span>
-        </button>
+        </Button>
       </span>
     </Teleport>
     <div v-for="{id,label:title} in views" :key="id" v-show="visible.includes(id)" :data-deck-pane="id"
       class="deckPane" :class="{insetPane:pip===id,dropHere:target===id}" :style="rect(id)">
       <div class="deckBody"><slot :name="id" :visible="visible.includes(id)"/></div>
       <div class="deckHead viewTools">
-        <button type="button" class="deckTitle" :aria-expanded="menu===id" title="切换视图 · 双击放大或恢复 · 拖动交换"
+        <Button variant="ghost" size="sm" type="button" class="deckTitle" :aria-expanded="menu===id" title="切换视图 · 双击放大或恢复 · 拖动交换"
           @pointerdown="start($event,'swap',id)" @pointermove="move" @pointerup="end" @pointercancel="end"
-          @click="open($event,id)" @dblclick="zoom(id)">{{title}}<span class="chevron" aria-hidden="true"></span></button>
+          @click="open($event,id)" @dblclick="zoom(id)">{{title}}<span class="chevron" aria-hidden="true"></span></Button>
         <div class="deckActions">
           <div class="specificTools"><slot :name="id+'-tools'" :visible="visible.includes(id)"/></div>
-          <button v-if="state.ids.length>1" type="button" :title="focus===id?'恢复布局':'放大'+title" @click="zoom(id)">
+          <Button variant="ghost" size="icon-sm" v-if="state.ids.length>1" type="button" :title="focus===id?'恢复布局':'放大'+title" @click="zoom(id)">
             <SvgIcon :name="focus?'focus':'expand'"/>
-          </button>
+          </Button>
         </div>
       </div>
       <template v-if="pip===id">
@@ -172,22 +179,22 @@ function step(e,axis){
           <strong>布局</strong>
           <div class="presets">
             <template v-for="[key,text,n,path] in layouts" :key="key">
-              <button v-if="n<=views.length" type="button" :aria-pressed="state.layout===key&&!focus" @click="preset(key)">
+              <Button variant="ghost" size="sm" v-if="n<=views.length" type="button" :aria-pressed="state.layout===key&&!focus" @click="preset(key)">
                 <svg aria-hidden="true" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="3" y="4" width="18" height="16" rx="2"/><path :d="path"/></svg>
                 {{text}}
-              </button>
+              </Button>
             </template>
           </div>
           <strong>显示视图</strong>
-          <label v-for="v in views" :key="v.id">
-            <input type="checkbox" :checked="state.ids.includes(v.id)" :disabled="state.ids.length===1&&state.ids[0]===v.id" @change="toggle(v.id)">{{v.label}}
+          <label v-for="v in views" :key="v.id" :title="full&&!state.ids.includes(v.id)?'请先取消一个视图，或点击窗格标题切换':''">
+            <input type="checkbox" :checked="state.ids.includes(v.id)" :disabled="state.ids.includes(v.id)?state.ids.length===1:full" @change="toggle(v.id)">{{v.label}}
           </label>
-          <button type="button" class="resetDeck" @click="reset()"><SvgIcon name="reset"/>恢复默认布局</button>
+          <Button variant="ghost" size="sm" type="button" class="resetDeck" @click="reset()"><SvgIcon name="reset"/>恢复默认布局</Button>
         </template>
         <template v-else>
-          <button v-for="v in views" :key="v.id" type="button" :aria-pressed="menu===v.id" @click="select(v.id)">
+          <Button variant="ghost" size="sm" v-for="v in views" :key="v.id" type="button" :aria-pressed="menu===v.id" @click="select(v.id)">
             {{v.label}}<small>{{menu===v.id?'当前':state.ids.includes(v.id)?'交换':'切换'}}</small>
-          </button>
+          </Button>
         </template>
       </div>
     </Teleport>
@@ -218,7 +225,7 @@ button[aria-expanded=true]>.chevron{transform:rotate(180deg);color:currentColor}
 .pipSize,.pipMove{position:absolute;z-index:4;touch-action:none}
 .pipSize{inset:0 auto auto 0;width:18px;height:18px;cursor:nwse-resize;background:linear-gradient(135deg,#a6cfff 45%,transparent 46%)}
 .pipMove{left:25%;bottom:0;width:50%;height:20px;display:grid;place-items:center;cursor:move}
-.deckPopup{position:fixed;z-index:11000;min-width:176px}
+.deckPopup{padding:8px;border-radius:12px;position:fixed;z-index:11000;min-width:176px}
 .deckPopup strong{display:block;margin:6px 8px;color:var(--muted);font-size:12px}
 .deckPopup small{margin-left:auto;font-size:12px;color:var(--muted)}
 .presets{display:grid;grid-template-columns:repeat(3,74px);gap:4px;margin-bottom:12px}

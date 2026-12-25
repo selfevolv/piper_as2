@@ -1,10 +1,10 @@
 // Render-only grid cell centers in map coordinates. Never modify the PCD.
 export const cellSize = .065
 
-function grid() {
+export function voxelGrid() {
   const cells = new Set()
   let centers = new Float32Array(3072)
-  function accumulate(points, height = 0) {
+  function accumulate(points, height = 0, onInsert) {
     for (let i = 0; i < points.length; i += 3) {
       const x = Math.floor(points[i] / cellSize)
       const y = Math.floor(points[i+1] / cellSize)
@@ -22,6 +22,7 @@ function grid() {
       centers[offset] = (x+.5)*cellSize
       centers[offset+1] = (y+.5)*cellSize
       centers[offset+2] = (z+.5)*cellSize
+      onInsert?.(offset,i)
     }
   }
   return {
@@ -33,7 +34,7 @@ function grid() {
 }
 
 export function sceneCloud() {
-  const history=grid(), single=grid()
+  const history=voxelGrid(), single=voxelGrid()
   let run, saved, last, height, time, cumulative, latest
   return (s, showHistory) => {
     const id = [s.scene,s.sceneVersion,s.run,s.phase==='mapping'?'mapping':s.id,s.elapsed!=null].join('/')

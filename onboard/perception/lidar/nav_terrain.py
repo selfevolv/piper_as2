@@ -47,6 +47,7 @@ def self_voxels(local, rotation, model, frames, half):
     # and corners, preselecting only cells intersecting each link's bounds.
     samples = (np.indices((3, 3, 3)).reshape(3, -1).T - 1) * (half - model.pitch/2)
     own = np.zeros(len(local), bool)
+    links = []
     for name, (grid, start) in model.grids.items():
         link = frames[name]
         axes = rotation @ link[:3, :3]
@@ -55,16 +56,34 @@ def self_voxels(local, rotation, model, frames, half):
         half_size = (np.array(grid.shape)-1)*(.5*model.pitch)
         middle = link[:3, 3] + link[:3, :3] @ (start + half_size)
         extent = np.abs(link[:3, :3]) @ (half_size + radius)
-        valid = ~own
+        links.append((middle, extent, link, axes, grid, start))
+    if not links:
+        return own
+    # Reject distant cells once for the whole articulated body. Compare
+    # differences as below so a rounded boundary cannot exclude a link hit.
+    centers = np.stack([row[0] for row in links])
+    radii = np.max([row[1] for row in links], axis=0)
+    low, high = centers.min(axis=0), centers.max(axis=0)
+    nearby = np.ones(len(local), bool)
+    for i in range(3):
+        nearby &= (local[:, i] - low[i] >= -radii[i]) & (local[:, i] - high[i] <= radii[i])
+    candidates = np.flatnonzero(nearby)
+    if not candidates.size:
+        return own
+    coords = local[candidates].T
+    for middle, extent, link, axes, grid, start in links:
+        valid = ~own[candidates]
         for i in range(3):
-            valid &= np.abs(local[:, i] - middle[i]) <= extent[i]
-        idx = np.flatnonzero(valid)
+            valid &= np.abs(coords[i] - middle[i]) <= extent[i]
+        idx = candidates[valid]
         if not len(idx):
             continue
         center = (local[idx] - link[:3, 3]) @ link[:3, :3] - start
         points = center[:, None, :] + samples @ axes
         ijk = np.rint(points/model.pitch).astype(int)
-        rows, cols = np.nonzero(((ijk >= 0) & (ijk < grid.shape)).all(axis=2))
+        x, y, z = np.moveaxis(ijk, -1, 0)
+        rows, cols = np.nonzero((x >= 0) & (x < grid.shape[0]) & (y >= 0) &
+                                (y < grid.shape[1]) & (z >= 0) & (z < grid.shape[2]))
         inside = grid[tuple(ijk[rows, cols].T)]
         own[idx[rows[inside]]] = True
     return own
@@ -175,7 +194,7 @@ def project(surface, bits, tilt, mount, model, joints, voxels=None, *, resolutio
     top, belly = envelope(model, frames, base)
     if split_layers and not np.isfinite(belly):
         raise ValueError('Missing base_link geometry')
-    index = np.flatnonzero(bits)
+    index = np.flatnonzero(bits.view(bool) if bits.dtype == np.uint8 else bits)
     x, y, z = index & 127, (index >> 7) & 127, index >> 14
     # This JT128 profile is centered on the body origin in all three axes.
     # Derive physical extents from the validated packet, including Z pitch.
@@ -199,7 +218,8 @@ def project(surface, bits, tilt, mount, model, joints, voxels=None, *, resolutio
     # Both maps quantize surfaces. A voxel and the standing plane can
     # represent the same ground when their vertical intervals overlap.
     # Do not use the lowest neighbour (often below the actual floor).
-    yy, xx = (np.indices(surface.shape) + .5 - center[0])*resolution
+    yy, xx = np.ogrid[:surface.shape[0], :surface.shape[1]]
+    yy, xx = (yy + .5 - center[0])*resolution, (xx + .5 - center[0])*resolution
     h = xx*tilt[2, 0] + yy*tilt[2, 1] + surface*tilt[2, 2] + mount[2, 3]
     half = cell_half * np.abs(tilt[2]).sum()
     # Round-off only: HeightMap stores float32; spatial uncertainty comes
@@ -219,9 +239,13 @@ def project(surface, bits, tilt, mount, model, joints, voxels=None, *, resolutio
     # Project each touching neighbour independently instead of applying
     # the diagonal allowance to every column, including the center.
     rows, cols = surface.shape
-    upper = np.maximum.reduce([
-        padded[i:i+rows, j:j+cols] - resolution*((i-1)*tilt[2, 1] + (j-1)*tilt[2, 0])
-        for i in range(3) for j in range(3)])
+    upper = np.full_like(support, -np.inf)
+    shifted = np.empty_like(support)
+    for i in range(3):
+        for j in range(3):
+            shift = resolution*((i-1)*tilt[2, 1] + (j-1)*tilt[2, 0])
+            np.subtract(padded[i:i+rows, j:j+cols], shift, out=shifted)
+            np.maximum(upper, shifted, out=upper)
     level = upper[y, x]
     ground |= refined
     measured = np.isfinite(h[y, x])
@@ -335,6 +359,9 @@ def configure_layer(config):
             folder.mkdir()
             (folder/'as2_terrain').write_text('scan.xml')
             (root/'lib'/scan.name).symlink_to(scan.resolve())
+            rotation = scan.with_name('libnav2_regulated_pure_pursuit_controller.so')
+            if rotation.is_file():
+                (root/'lib'/rotation.name).symlink_to(rotation.resolve())
             (root/'scan.xml').write_text('<library path="as2_scan"><class type="as2::ScanController" '
                                          'base_class_type="nav2_core::Controller"/></library>')
         os.environ['AMENT_PREFIX_PATH'] = tmp.name + os.pathsep + os.environ['AMENT_PREFIX_PATH']

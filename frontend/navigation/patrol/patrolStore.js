@@ -20,6 +20,7 @@ export function sameBinding(a,b){
 }
 
 export const loadPatrols=(deleted=false)=>request(undefined,deleted?'?deleted=1':'')
+export const savePoints=(binding,points,revision)=>request({op:'points',binding,points,revision})
 export const savePatrol=(kind,item,revision)=>request({op:kind,item,revision})
 export const saveResult=item=>request({op:'result',item})
 export const loadResult=(id,deleted=false)=>request(undefined,'?id='+encodeURIComponent(id)+(deleted?'&deleted=1':''))

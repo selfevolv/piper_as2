@@ -4,6 +4,7 @@ from contextlib import closing
 import ctypes
 from functools import lru_cache
 import hashlib
+import json
 import os
 from pathlib import Path
 import sqlite3
@@ -62,6 +63,8 @@ def compress(xyz, voxel):
 
 
 class Snapshot:
+    streaming = False
+
     def __init__(self, path):
         self.path = path
         self.next = 0
@@ -111,6 +114,25 @@ class Snapshot:
         temp.write_bytes(data)
         temp.replace(self.path)
 
+    def encode(self, merged):
+        # The origin is fixed. Doubling cell width always merges whole cells,
+        # including at negative coordinates. Never resample a subset of the map.
+        extent = np.abs(merged).max()
+        while extent >= 32768*self.voxel:
+            self.voxel *= 2
+        cells = np.floor(merged.astype(np.float64)/self.voxel).astype('<i2')
+        while True:
+            # Treat an XYZ index as one record instead of sorting three columns.
+            cells = np.unique(cells.view('V6')).view('<i2').reshape(-1,3)
+            centers = ((cells + .5)*self.voxel).astype('<f4')
+            data = compress(centers, self.voxel)
+            if data:
+                break
+            cells //= 2
+            self.voxel *= 2
+        self.xyz = centers
+        return data
+
     def receive(self, msg):
         # The two DDS callbacks may arrive in either order. Wait for at most
         # one scan, then show the cloud even if odometry was dropped.
@@ -136,22 +158,7 @@ class Snapshot:
             return
         merged = np.vstack([self.xyz, *self.pending])
         self.pending.clear()
-        # The origin is fixed. Doubling cell width always merges whole cells,
-        # including at negative coordinates. Never resample a subset of the map.
-        extent = np.abs(merged).max()
-        while extent >= 32768*self.voxel:
-            self.voxel *= 2
-        cells = np.floor(merged.astype(np.float64)/self.voxel).astype('<i2')
-        while True:
-            # Treat an XYZ index as one record instead of sorting three columns.
-            cells = np.unique(cells.view('V6')).view('<i2').reshape(-1,3)
-            centers = ((cells + .5)*self.voxel).astype('<f4')
-            data = compress(centers, self.voxel)
-            if data:
-                break
-            cells //= 2
-            self.voxel *= 2
-        self.xyz = centers
+        data = self.encode(merged)
         header = getattr(msg, 'header', None)
         stamp = None
         if header and header.frame_id == 'camera_init':
@@ -161,6 +168,40 @@ class Snapshot:
         else:
             self.publish(stamp, data)
         self.next = now + 1.5
+
+
+def stream_preview(path, fd, translation):
+    """Read committed body scans without changing the final mapper's file offset."""
+    import select
+    from scipy.spatial.transform import Rotation
+    from static_cloud import StreamingMap
+
+    os.nice(10)
+    model = StreamingMap()
+    snapshot = Snapshot(path)
+    # Poll unbuffered pose lines so a final pending scan can be published
+    # on the timer even if the LiDAR pauses before the next pose arrives.
+    pipe = sys.stdin.buffer.raw
+    with open('/proc/self/fd/' + str(fd), 'rb') as scans:
+        while True:
+            delay = max(0., snapshot.next - time.monotonic()) if model.pending else None
+            if delay is None or (delay and select.select([pipe], [], [], delay)[0]):
+                line = pipe.readline()
+                if not line:
+                    break
+                stamp, x, y, z, *quat = json.loads(line)
+                points = np.load(scans, allow_pickle=False)
+                rotation = Rotation.from_quat(quat)
+                origin = rotation.apply(translation) + [x, y, z]
+                xyz = (rotation.apply(points) + [x, y, z]).astype('<f4')
+                model.add(xyz, origin)
+                snapshot.poses.append((stamp, (x, y, z)))
+                continue
+            static = model.snapshot()
+            if len(static):
+                # Independent replacement, never union with the last transmission.
+                snapshot.publish(stamp, snapshot.encode(static))
+            snapshot.next = time.monotonic() + 1.5
 
 
 def run(folder):
@@ -222,4 +263,7 @@ def run(folder):
 
 
 if __name__ == '__main__':
-    run(Path(sys.argv[1]))
+    if sys.argv[1] == '--stream':
+        stream_preview(Path(sys.argv[2]), int(sys.argv[3]), json.loads(sys.argv[4]))
+    else:
+        run(Path(sys.argv[1]))

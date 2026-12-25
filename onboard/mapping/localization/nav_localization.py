@@ -218,7 +218,7 @@ def serve():
     synchronizer=TimeSynchronizer([odom,cloud],10);synchronizer.registerCallback(pair)
     def report():
         engine.poll()
-        data=dict(mapId=map_id,odometry='robot_pose' if factory else 'fastlio',localized=False,pose=None,sensorPose=None,score=engine.locator.score,
+        data=dict(mapId=map_id,processId=os.getpid(),odometry='robot_pose' if factory else 'fastlio',localized=False,pose=None,sensorPose=None,score=engine.locator.score,
                   alternative=engine.locator.alternative,alternativePose=engine.locator.alternative_pose,
                   error=engine.error,scans=engine.iteration,matched=engine.matched,
                   relocalizationId=engine.request_id,globalMatch=engine.global_result,tracking='GICP')

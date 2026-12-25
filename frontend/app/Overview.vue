@@ -2,7 +2,8 @@
 import {computed, ref, shallowRef, inject, onMounted, onBeforeUnmount, watchEffect} from 'vue'
 import {useDocumentVisibility} from '@vueuse/core'
 import {useLivePose} from '../communication/useLivePose.js'
-import {SvgIcon} from './workspace.js'
+import Button from '../shared/ui/Button.vue'
+import {ArrowRight, ChevronRight, ScanLine, Activity, Axis3d, Waypoints} from '@lucide/vue'
 import JointTable from '../shared/components/JointTable.vue'
 import TwinPanel from '../shared/components/TwinPanel.vue'
 import {Euler, Quaternion} from 'three'
@@ -63,7 +64,7 @@ async function recent(signal){
     <section class="device-card">
       <div class="device-readings">
         <div class="ws-heading">
-          <h2>设备状态</h2>
+          <h2><Activity/>设备状态</h2>
           <span id="connection" role="status" :class="{online:device?.connected,unavailable:device===null}">{{ status }}</span>
         </div>
         <dl>
@@ -71,27 +72,27 @@ async function recent(signal){
           <div><dt>运动状态</dt><dd id="motionMode">{{ motionMode }}</dd></div>
           <div><dt>运动反馈</dt><dd id="feedback">{{ number(device?.connected?device.age_ms:null,' ms 前') }}</dd></div>
         </dl>
-        <h2>机身姿态</h2>
+        <h2><Axis3d/>机身姿态</h2>
         <dl class="attitude">
           <div v-for="(axis,i) in ['横滚','俯仰','偏航']" :key="axis">
             <dt>{{ axis }}</dt><dd :id="['roll','pitch','yaw'][i]">{{ number(angles?.[i], '°', 2) }}</dd>
           </div>
         </dl>
-        <h2>关节反馈</h2>
+        <h2><Waypoints/>关节反馈</h2>
         <JointTable class="legs" :hidden="!joints" :angles="joints"/>
         <p v-if="!joints" class="device-hint" role="status">
           {{ device===null?'状态读取失败，重试中':device?.connected?'等待关节数据':'未连接设备' }}
         </p>
       </div>
-      <RouterLink class="drive-link ws-action primary" to="/real">进入真机控制<SvgIcon name="next"/></RouterLink>
+      <Button as-child class="drive-link"><RouterLink to="/real">进入真机控制<ArrowRight/></RouterLink></Button>
     </section>
     <section class="recent" :hidden="layout.hideRecent">
       <div class="ws-heading">
-        <h2>最近工作</h2><RouterLink to="/sensors/?replay=latest#library">查看全部<SvgIcon name="next" :size="14"/></RouterLink>
+        <h2>最近工作</h2><Button as-child variant="ghost" size="sm"><RouterLink to="/sensors/?replay=latest#library">查看全部<ChevronRight/></RouterLink></Button>
       </div>
       <div id="recentList">
         <RouterLink v-for="rec in recordings" :key="rec.name" :to="rec.link" :title="rec.title">
-          <span><SvgIcon name="scan" :size="21"/></span>
+          <span><ScanLine :size="19"/></span>
           <div><b>{{rec.label}}</b><small>{{rec.caption}}</small></div>
         </RouterLink>
         <span v-if="!recordings.length" role="status">{{empty}}</span>
@@ -117,7 +118,8 @@ async function recent(signal){
 .overview .device-readings{display:grid;gap:12px;align-content:start;overflow:auto;overscroll-behavior:contain;scrollbar-width:thin}
 .overview .device-card .drive-link{flex:none}
 .overview .device-card #connection{background:var(--surface);padding:3px 9px;border-radius:8px;font-size:12px}
-.overview .device-card h2{font-size:16px;font-weight:600}
+.overview .device-card h2 svg{width:16px;height:16px;color:var(--muted)}
+.overview .device-card h2{display:flex;align-items:center;gap:8px;font-size:14px;font-weight:600}
 .overview :is(#connection,.device-hint,dt){font-size:13px;color:var(--muted)}
 .overview #connection::before{content:"";display:inline-block;vertical-align:2px;width:7px;height:7px;margin-right:6px;background:currentColor;border-radius:50%}
 .overview #connection.online{color:var(--positive)}
@@ -126,7 +128,8 @@ async function recent(signal){
 .overview .device-card dl:not(.attitude){display:grid;gap:8px}
 .overview .device-card dl:not(.attitude)>div{display:flex;justify-content:space-between;align-items:center;gap:12px}
 .overview .device-card dd{margin:0;font-weight:550;overflow-wrap:anywhere;text-align:right}
-.overview .attitude{display:grid;grid-template-columns:repeat(3,1fr)}
+.overview .attitude>div{background:var(--surface);border-radius:8px;padding:6px 8px}
+.overview .attitude{display:grid;gap:5px;grid-template-columns:repeat(3,minmax(0,1fr))}
 .overview .attitude dd{text-align:left;white-space:nowrap;margin-top:3px}
 .overview .device-hint{margin:0}
 .overview .drive-link{margin-top:auto;min-height:36px}
@@ -136,7 +139,7 @@ async function recent(signal){
 #recentList{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-top:6px;min-height:50px;align-items:center}
 #recentList a{display:flex;align-items:center;gap:12px;border-radius:8px;padding:5px 8px;color:var(--ink)}
 #recentList a:hover{background:var(--surface);color:var(--brand)}
-#recentList a>span{display:grid;flex:none;place-items:center;width:40px;height:40px;color:#136c7a;background:#e5f3f4;border-radius:8px}
+#recentList a>span{display:grid;flex:none;place-items:center;width:40px;height:40px;color:var(--accent);background:var(--tint);border-radius:8px}
 #recentList a>div{min-width:0}
 #recentList b{font-weight:550;display:block;white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
 #recentList small{display:block;font-size:12px;color:var(--muted)}

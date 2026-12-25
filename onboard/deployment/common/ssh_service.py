@@ -6,7 +6,7 @@ import socket
 import time
 
 if __package__:
-    from script.data import storage_wire as wire
+    from scripts.data import storage_wire as wire
 else:
     import storage_wire as wire
 

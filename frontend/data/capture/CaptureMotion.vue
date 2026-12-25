@@ -1,4 +1,5 @@
 <script setup>
+import Button from '../../shared/ui/Button.vue'
 import {computed, inject} from 'vue'
 import DeviceLink from '../../communication/DeviceLink.vue'
 import MotionPad from '../../control/input/MotionPad.vue'
@@ -20,8 +21,8 @@ const inUse=computed(()=>!!panel.lease||!!panel.pending||!!panel.current.stop_pe
 <section class="captureMotion" aria-label="移动控制">
   <div class="ws-heading">
     <h2>运动遥控</h2>
-    <button class="motionAccess" :disabled="!!panel.pending||(!panel.lease&&(!eligible||!panel.consent))"
-      @click="toggleControl()">{{ panel.pending?'授权中…':panel.lease?'结束控制':'启用控制' }}</button>
+    <Button variant="default" size="sm" class="motionAccess" :disabled="!!panel.pending||(!panel.lease&&(!eligible||!panel.consent))"
+      @click="toggleControl()">{{ panel.pending?'授权中…':panel.lease?'结束控制':'启用控制' }}</Button>
   </div>
   <label v-if="!panel.lease">
     <input type="checkbox" v-model="panel.consent" :disabled="!eligible||!!panel.pending">

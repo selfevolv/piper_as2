@@ -1,4 +1,5 @@
 <script setup>
+import Button from '../../shared/ui/Button.vue'
 import LoadingHint from '../../shared/components/LoadingHint.vue'
 import {computed,defineAsyncComponent,inject,onBeforeUnmount,ref,shallowRef,watch} from 'vue'
 import {useRoute,useRouter} from 'vue-router'
@@ -87,12 +88,12 @@ useEventListener(document,'keydown',event=>{
 <template v-else>
   <Teleport to="#pageActions" defer>
     <div id="resourceHeader" v-if="!map">
-      <button v-if="library" id="resourceImport" :class="trash?'warn':'dcPrimary'"
+      <Button :variant="trash?'outline':'default'" size="sm" v-if="library" id="resourceImport" :class="trash?'warn':'dcPrimary'"
         :disabled="trash&&!items.some(x=>x.deleted)"
         @click="trash?action('purge',items.filter(x=>x.deleted)):action('import')">
         <SvgIcon v-if="!trash" name="upload"/>{{ trash?'清空回收站':'导入数据' }}
-      </button>
-      <button v-if="item" id="resourceExport" @click="action('export',[item])"><SvgIcon name="download"/>导出</button>
+      </Button>
+      <Button variant="outline" size="sm" v-if="item" id="resourceExport" @click="action('export',[item])"><SvgIcon name="download"/>导出</Button>
     </div>
   </Teleport>
   <div class="dataShelf" :class="{'managed-library':managing&&!onboard}">
@@ -116,7 +117,7 @@ useEventListener(document,'keydown',event=>{
     <LoadingHint v-if="pending">正在读取资源…</LoadingHint>
     <template v-else-if="error">
       <p>{{ error }}</p>
-      <div><button @click="show('#library')">返回资源库</button> <button @click="refresh">重试</button></div>
+      <div><Button variant="outline" size="sm" @click="show('#library')">返回资源库</Button> <Button variant="outline" size="sm" @click="refresh">重试</Button></div>
     </template>
   </div>
 </template>

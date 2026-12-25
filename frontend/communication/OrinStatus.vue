@@ -1,11 +1,12 @@
 <script setup>
-import {computed,ref,watch} from 'vue'
+import Button from '../shared/ui/Button.vue'
+import {computed,inject,ref,watch} from 'vue'
 import {storeToRefs} from 'pinia'
 import {onKeyStroke} from '@vueuse/core'
 import {SvgIcon} from '../app/workspace'
-import OnboardInspection from '../navigation/mission/OnboardInspection.vue'
 import ReleaseRecord from './ReleaseRecord.vue'
 import OrinOffline from './OrinOffline.vue'
+import SshSetup from './SshSetup.vue'
 import OrinResources from './OrinResources.vue'
 import OrinServices from './OrinServices.vue'
 import OrinDetail from './OrinDetail.vue'
@@ -13,6 +14,8 @@ import {useDevice} from './device'
 import {date,links,useOrin} from './orin'
 
 const device=useDevice()
+const bench=inject('bench')
+const offline=ref()
 const orin=useOrin()
 const {report,error,busy,history,view,selected}=storeToRefs(orin)
 const {query}=orin
@@ -49,12 +52,15 @@ function details(token){
 </script>
 
 <template>
-  <Teleport v-if="device.connected" to="#pageActions" defer>
-    <button class="orin-action" :disabled="unavailable" @click="showHistory()"><SvgIcon name="replay"/>部署历史</button>
-    <button class="orin-action" :disabled="busy" @click="query()"><SvgIcon name="loop"/>刷新</button>
+  <Teleport to="#pageActions" defer>
+    <SshSetup class="orin-action" @connect="offline?.openWireless()"/>
+    <template v-if="device.connected">
+    <Button variant="ghost" size="sm" class="orin-action" :disabled="unavailable" @click="showHistory()"><SvgIcon name="replay"/>部署历史</Button>
+    <Button variant="ghost" size="sm" class="orin-action" :disabled="busy" @click="query()"><SvgIcon name="loop"/>刷新</Button>
+    </template>
   </Teleport>
   <div class="orin-page">
-    <OrinOffline v-if="!device.connected"/>
+    <OrinOffline ref="offline" v-if="!device.connected"/>
     <div v-else class="overview">
       <div class="connections">
         <div class="endpoint">
@@ -82,17 +88,17 @@ function details(token){
         <small v-if="!history.items.length">未获取到历史记录</small>
         <ReleaseRecord v-for="item in history.items" :key="item.token" class="entry" :labels="labels" historical
           :record="isExpanded(item)?task:item" :detailed="isExpanded(item)">
-          <button v-if="item.token" class="more" :disabled="unavailable" @click="details(item.token)">
+          <Button variant="ghost" size="sm" v-if="item.token" class="more" :disabled="unavailable" @click="details(item.token)">
             {{isExpanded(item)?'收起详情':'查看详情'}}<SvgIcon name="next" :size="14"/>
-          </button>
+          </Button>
         </ReleaseRecord>
         <div v-if="history.offset||history.more" class="pages">
-          <button class="ws-action" :disabled="busy||!history.offset" @click="query('history','',Math.max(0,history.offset-20))">上一页</button>
-          <button class="ws-action" :disabled="busy||!history.more" @click="query('history','',history.offset+history.items.length)">下一页</button>
+          <Button variant="outline" :disabled="busy||!history.offset" @click="query('history','',Math.max(0,history.offset-20))">上一页</Button>
+          <Button variant="outline" :disabled="busy||!history.more" @click="query('history','',history.offset+history.items.length)">下一页</Button>
         </div>
       </details>
       <OrinServices :modules="modules" :current="currentId" :busy="busy" :unavailable="unavailable" @select="showService"/>
-      <OnboardInspection :maps="[]" locked/>
+      <Button variant="outline" size="sm" @click="bench.diagnosticTab='logs'">机载地图与日志</Button>
     </div>
     <OrinDetail v-if="current" :key="current.id" :service="current" :mode="selected===current.id?view:''"
       :busy="busy" :unavailable="unavailable" @close="currentId=''" @history="showHistory(false)" @read="query($event,current.id)"/>
@@ -109,7 +115,7 @@ function details(token){
 .orin-action,.more{display:inline-flex;align-items:center;gap:6px;background:none;border:none;padding:5px 7px;font-size:13px;white-space:nowrap}
 .orin-action:hover:enabled,.more:hover:enabled{background:var(--tint);color:var(--ink)}
 .connections,.endpoint,.pages{display:flex;align-items:center;flex-wrap:wrap;gap:8px 16px}
-.connections{color:var(--muted)}
+.connections{color:var(--muted);padding-bottom:14px;border-bottom:1px solid var(--edge)}
 .endpoint b{font-size:16px;color:var(--ink)}
 .endpoint:first-child b{font-size:21px;letter-spacing:-.4px}
 .endpoint+.endpoint{padding-left:18px;border-left:1px solid var(--edge)}
@@ -122,7 +128,7 @@ function details(token){
 [role=status],.target,small{color:var(--muted);font-size:12px}
 [role=status],.more{margin-left:auto}
 .more{color:var(--link)}
-.target{margin-top:3px}
+.target{margin-top:10px}
 .orin-page :deep(h2){font-size:17px;font-weight:600}
 details{margin-top:12px;padding:0}
 summary{font-weight:600;cursor:pointer}

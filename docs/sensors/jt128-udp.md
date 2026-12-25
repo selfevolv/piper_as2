@@ -30,7 +30,7 @@ FAST-LIO2 对照配置在 ~/as2_platform/config/navigation.env 使用 `AS2_NAV_S
 
 ## 离线光心补偿
 
-保留原始录包。对独立输出目录，使用 `script/mapping/prepare-lio.py` 的 `--jt128-optical-csv` 参数传入已核对的本机通道表。CSV 的 Channel 1 至 128 对应点云 ring 0 至 127，角度单位为度。实现见 [jt128.py](../../backend/perception/lidar/jt128.py)。
+保留原始录包。对独立输出目录，使用 `scripts/mapping/prepare-lio.py` 的 `--jt128-optical-csv` 参数传入已核对的本机通道表。CSV 的 Channel 1 至 128 对应点云 ring 0 至 127，角度单位为度。实现见 [jt128.py](../../workstation/perception/lidar/jt128.py)。
 
 相对 ring 0 推算的角度表、标准型号的几何尺寸和实际的机身安装外参各有用途。不能将相对角度表作为机载绝对标定，或从单次重力方向推断完整安装位姿。使用前先确认输入是否已经做过光心补偿，避免重复修正。
 

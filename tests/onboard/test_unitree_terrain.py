@@ -1,12 +1,50 @@
 """Sensor-only regression cases. No ROS or motion required."""
 from collections import deque
+from pathlib import Path
+from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 import unittest
 
 import numpy as np
+import yaml
 
 from onboard.perception.lidar.nav_map_stream import join
-from onboard.perception.lidar.nav_terrain import fuse, level_rotation, project, verify_volume
+from onboard.perception.lidar.nav_scan import configure_nav2, double_cylinder_footprint, profile
+from onboard.perception.lidar.nav_terrain import fuse, level_rotation, project, self_voxels, verify_volume
+
+
+class ScanProfileTests(unittest.TestCase):
+    def test_planner_tracker_and_both_goal_checkers_share_distance(self):
+        config = Path(__file__).parents[2] / 'onboard/navigation/config/navigation.yaml'
+        params = yaml.safe_load(config.read_bytes())
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            planner = {'grid_map.double_cylinder_offset': .18, 'grid_map.double_cylinder_radius': .25}
+            tracker = dict(max_vx=.75, max_vy=.35, max_vyaw=1., finish_dist=.15)
+            for file, node, values in [('planner', 'scan_planner_node', planner),
+                                       ('controllers', 'closed_loop_controller', tracker)]:
+                (root / (file + '.yaml')).write_text(yaml.safe_dump({node: {'ros__parameters': values}}))
+            scan = profile(root)
+            configure_nav2(params, root)
+        distance = scan['/as2_scan/closed_loop_controller']['ros__parameters']['finish_dist']
+        self.assertEqual(scan['/as2_scan/scan_planner_node']['ros__parameters']['manager.finish_dist'], distance)
+        server = params['controller_server']['ros__parameters']
+        for checker in ('goal_checker', 'position_checker'):
+            self.assertEqual(server[checker]['xy_goal_tolerance'], distance)
+
+    def test_nav2_edges_enclose_both_discs_and_keep_the_waist(self):
+        radius, offset, cell = .25, .18, .02
+        points = np.array(double_cylinder_footprint(radius, offset, cell))
+        edges = np.roll(points, -1, axis=0) - points
+        lengths = np.linalg.norm(edges, axis=1)
+        self.assertTrue(np.all((lengths > 0) & (lengths <= cell)))
+        for x in (-offset, offset):
+            delta = points - [x, 0]
+            t = np.clip(-(delta * edges).sum(axis=1) / lengths**2, 0, 1)
+            distances = np.linalg.norm(delta + t[:, None] * edges, axis=1)
+            self.assertGreaterEqual(distances.min(), radius - 1e-12)
+        waist = points[points[:, 0] == 0, 1]
+        np.testing.assert_allclose(np.sort(waist), np.sqrt(radius**2 - offset**2) * np.array([-1, 1]))
 
 
 class TerrainTests(unittest.TestCase):
@@ -24,6 +62,17 @@ class TerrainTests(unittest.TestCase):
 
     def terrain(self, q=None):
         return project(self.h, self.g, np.eye(3), self.mount, self.model, q)[0]
+
+    def test_body_cull_preserves_voxel_indices_at_both_feet(self):
+        grid = np.ones((1, 1, 1), bool)
+        self.model.grids = {k: (grid, np.zeros(3)) for k in ('left', 'right')}
+        frames = {k: np.eye(4) for k in self.model.grids}
+        frames['left'][1, 3], frames['right'][1, 3] = -.4, .4
+        # Distant points are interleaved with hits on opposite voxel faces.
+        local = np.array([[2., 0., 0.], [0., .424, 0.], [0., 0., 0.],
+                          [0., -.424, 0.], [-2., 0., 0.]])
+        mask = self_voxels(local, np.eye(3), self.model, frames, .025)
+        np.testing.assert_array_equal(mask, [False, True, False, True, False])
 
     def test_source_stamp_join_never_reuses_a_map(self):
         heights = deque([(10, 'old'), (100000, 'new')])

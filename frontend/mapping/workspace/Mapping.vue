@@ -1,4 +1,6 @@
 <script setup>
+import {Layers, Map as MapIcon, RotateCcw, Plus, Minus} from '@lucide/vue'
+import Button from '../../shared/ui/Button.vue'
 import {patrolMap,patrolGrid} from '../../app/workspaceRoutes.js'
 import {computed,inject,shallowReactive,shallowRef,toRefs,onMounted,onBeforeUnmount,ref,watch,useTemplateRef} from 'vue'
 import {useRouter} from 'vue-router'
@@ -135,6 +137,8 @@ async function preview(){
       ui.hasCloud=true
     }else if(xyz&&pcd.value&&saved.value.mode==='pcd'&&/^pcd-[0-9a-f]{64}$/.test(id)){
       registered.value={xyz,cameraInit:true}
+    }else if(xyz&&grid){
+      registered.value={xyz,cameraInit:false}
     }else if(xyz){registered.value=null;view.renderCloud(xyz)}
     if(pcd.value){saved.value.points=xyz.length/3;ui.hasCloud=true}
     loaded=key
@@ -293,7 +297,7 @@ onBeforeUnmount(()=>{
     <canvas ref="mapGrid" id="mapGrid" :hidden="dim!==2" aria-label="二维栅格地图"></canvas>
     <div id="mapCloud" :hidden="dim!==3">
       <div ref="mapCloud" class="mapScene" :hidden="!!registered"></div>
-      <CumulativeCloud v-if="registered" ref="registeredView" :frame="registered" :key="activeKey" external-reset/>
+      <CumulativeCloud v-if="registered" ref="registeredView" :frame="registered" :key="activeKey" :track="track&&!staticView?gridTrack(grid,3):undefined" external-reset/>
     </div>
     <div class="map-caption" v-if="viewMode&&hasMap"><b id="mapCaption" v-text="saved?.name"></b><span id="mapBadge" v-text="dim===2?'二维栅格':staticView?'静态体素':'三维点云'"></span></div>
     <div id="mapEmpty" v-if="empty" role="status">
@@ -301,17 +305,17 @@ onBeforeUnmount(()=>{
       {{ empty }}
     </div>
     <div ref="mapScale" id="mapScale" v-text="scaleLabel"></div>
-    <button id="mapCut" :hidden="!!registered||dim!==3||!(grid||hasCloud)" :aria-pressed="cut" @click="cut=!cut" title="隐藏 1.6 米以上的点云">隐藏顶面</button>
+    <Button variant="ghost" size="sm" id="mapCut" :hidden="!!registered||dim!==3||!(grid||hasCloud)" :aria-pressed="cut" @click="cut=!cut" title="隐藏 1.6 米以上的点云">隐藏顶面</Button>
     <div v-if="hasMap" class="ws-switch" id="dimensions" role="group" aria-label="地图维度">
-      <button data-dim="2" :aria-pressed="dim===2" @click="dimension(2)" :disabled="pcd">2D</button>
-      <button data-dim="3" :disabled="viewMode&&saved?.hasCloud===false" :aria-pressed="dim===3" @click="dimension(3)">3D</button>
+      <Button variant="ghost" size="sm" data-dim="2" :aria-pressed="dim===2" @click="dimension(2)" :disabled="pcd"><MapIcon/>2D</Button>
+      <Button variant="ghost" size="sm" data-dim="3" :disabled="viewMode&&saved?.hasCloud===false" :aria-pressed="dim===3" @click="dimension(3)"><Layers/>3D</Button>
     </div>
-    <div v-if="hasMap" id="mapZoom" class="stage-zoom">
-      <button v-if="!staticView&&gridTrack(grid,dim).length" class="ws-tool" aria-label="雷达轨迹" title="雷达轨迹"
-        :aria-pressed="track" @click="track=!track"><SvgIcon name="trail" :size="18"/></button>
-      <button class="ws-tool" aria-label="放大地图" title="放大地图" @click="activeViewer().zoom(.8)"><SvgIcon name="plus" :size="18"/></button>
-      <button class="ws-tool" aria-label="缩小地图" title="缩小地图" @click="activeViewer().zoom(1.25)"><SvgIcon name="minus" :size="18"/></button>
-      <button class="ws-tool" aria-label="重置视角" title="重置视角" @click="activeViewer().reset()"><SvgIcon name="reset" :size="18"/></button>
+    <div v-if="hasMap" id="mapZoom" class="stage-zoom" role="group" aria-label="地图视角">
+      <Button variant="ghost" size="icon-sm" v-if="!staticView&&gridTrack(grid,dim).length" class="ws-tool" aria-label="雷达轨迹" title="雷达轨迹"
+        :aria-pressed="track" @click="track=!track"><SvgIcon name="trail" :size="18"/></Button>
+      <Button variant="ghost" size="icon-sm" class="ws-tool" aria-label="放大地图" title="放大地图" @click="activeViewer().zoom(.8)"><Plus/></Button>
+      <Button variant="ghost" size="icon-sm" class="ws-tool" aria-label="缩小地图" title="缩小地图" @click="activeViewer().zoom(1.25)"><Minus/></Button>
+      <Button variant="ghost" size="icon-sm" class="ws-tool" aria-label="重置视角" title="重置视角" @click="activeViewer().reset()"><RotateCcw/></Button>
     </div>
   </div>
   <aside ref="mapSide" id="mapSide">
@@ -322,8 +326,8 @@ onBeforeUnmount(()=>{
       <div v-if="data?.staticPoints" class="static-choice">
         <strong>静态体素 · {{fmt(data.staticPoints)}} 格</strong>
         <div class="ws-switch">
-          <button :aria-pressed="staticView" @click="showStatic=true;dimension(3)">静态体素</button>
-          <button :aria-pressed="dim===3&&!showStatic" @click="showStatic=false;dimension(3)">原始点云</button>
+          <Button variant="ghost" size="sm" :aria-pressed="staticView" @click="showStatic=true;dimension(3)">静态体素</Button>
+          <Button variant="ghost" size="sm" :aria-pressed="dim===3&&!showStatic" @click="showStatic=false;dimension(3)">原始点云</Button>
         </div>
         <small>DUFOMap · 5 cm · dₚ = 1 · SOR</small>
       </div>
@@ -340,7 +344,7 @@ onBeforeUnmount(()=>{
             <option value="extend">继续建图</option>
             <option value="patch">局部补扫</option>
           </select>
-          <button :disabled="!!busy||surveyKind==='patch'&&!(radius>0)">{{ busy?'提交中…':'开始采集' }}</button>
+          <Button type="submit" size="sm" :disabled="!!busy||surveyKind==='patch'&&!(radius>0)">{{ busy?'提交中…':'开始采集' }}</Button>
         </div>
         <div class="map-field">
           <label for="surveySeconds">采集时长</label>
@@ -374,9 +378,9 @@ onBeforeUnmount(()=>{
         <dd><a :href="'#view/'+originalBag" :title="originalBag">查看录包</a></dd>
         <template v-if="viewMode&&grid">
           <dt>三维点云</dt>
-          <dd><button :disabled="saved?.hasCloud===false" @click="dimension(3)">{{ saved?.hasCloud===false?'未保存':'查看点云' }}</button></dd>
+          <dd><Button variant="outline" size="sm" :disabled="saved?.hasCloud===false" @click="dimension(3)">{{ saved?.hasCloud===false?'未保存':'查看点云' }}</Button></dd>
           <dt>导航栅格</dt>
-          <dd><button @click="dimension(2)">查看栅格</button></dd>
+          <dd><Button variant="outline" size="sm" @click="dimension(2)">查看栅格</Button></dd>
         </template>
       </dl>
       <div v-if="detailStats||data?.parent">
@@ -388,10 +392,10 @@ onBeforeUnmount(()=>{
       <div id="mapMessage" v-text="message" role="status"></div>
     </div>
     <div id="mapActions">
-      <button v-if="running" id="mapEnd" :disabled="!!busy||job.phase==='stopping'" @click="action('stop')">停止并放弃</button>
-      <button v-if="survey&&!locked" @click="showPage(props.hash)">返回底图</button>
-      <button v-if="ready" id="mapDiscard" :disabled="!!busy" @click="discard">放弃预览</button>
-      <button v-if="other&&real&&job.mode==='survey'" id="mapResume" @click="go('map/'+job.parent)">返回建图任务</button>
+      <Button variant="outline" size="sm" v-if="running" id="mapEnd" :disabled="!!busy||job.phase==='stopping'" @click="action('stop')">停止并放弃</Button>
+      <Button variant="outline" size="sm" v-if="survey&&!locked" @click="showPage(props.hash)">返回底图</Button>
+      <Button variant="outline" size="sm" v-if="ready" id="mapDiscard" :disabled="!!busy" @click="discard">放弃预览</Button>
+      <Button variant="outline" size="sm" v-if="other&&real&&job.mode==='survey'" id="mapResume" @click="go('map/'+job.parent)">返回建图任务</Button>
       <a v-if="viewMode&&grid&&real&&patrolGrid(data)"
          id="mapPatrol" :href="patrolMap(bench.links,data.id)" class="map-primary">在机载巡检中打开</a>
       <a v-if="viewMode" :href="bench.links.replay">管理地图</a>
@@ -407,7 +411,7 @@ onBeforeUnmount(()=>{
     <div id="mapLegend" v-if="viewMode"><span>障碍物</span><span>空闲</span><span>未知</span><span id="trackKey" :hidden="!track||!gridTrack(grid,dim).length">雷达轨迹</span></div>
     <span id="mapSize" v-text="dimensions"></span>
   </div>
-  <dialog ref="dropDialog" id="dropDialog" @close="onDrop" class="ws-modal" aria-labelledby="dropTitle"><h2 id="dropTitle">放弃未保存的地图？</h2><form method="dialog"><button value="cancel">取消</button><button value="drop">放弃预览</button></form></dialog>
+  <dialog ref="dropDialog" id="dropDialog" @close="onDrop" class="ws-modal" aria-labelledby="dropTitle"><h2 id="dropTitle">放弃未保存的地图？</h2><form method="dialog"><Button type="submit" variant="outline" size="sm" value="cancel">取消</Button><Button type="submit" variant="outline" size="sm" value="drop">放弃预览</Button></form></dialog>
 </div>
 </template>
 
@@ -420,6 +424,14 @@ onBeforeUnmount(()=>{
 
 <style scoped>
 .static-choice{display:grid;gap:8px;margin:12px 0}
-.static-choice small{color:#52657e}
+.static-choice small{color:var(--muted)}
+#mapDesk .mapSettings .ws-heading{padding-bottom:12px;border-bottom:1px solid var(--edge);align-items:center;gap:10px}
+#mapSide #taskState{font-size:12px;background:var(--field);padding:3px 8px;border-radius:6px;overflow-wrap:anywhere}
+#mapDesk #dimensions{padding:3px;border-radius:10px;background:var(--panel);border:1px solid var(--edge)}
+#mapDesk #dimensions button{color:var(--muted);height:30px;gap:5px;padding:0 8px;border-radius:7px}
+#mapDesk #dimensions button[aria-pressed=true]{color:var(--accent);background:var(--tint)}
+#mapDesk .map-caption{max-width:calc(100% - 190px);border-radius:9px}
+#mapDesk #mapZoom{border-radius:10px}
+#mapDesk #mapZoom button{border-radius:6px}
 .static-choice .ws-switch{width:fit-content}
 </style>

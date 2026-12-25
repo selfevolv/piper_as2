@@ -26,7 +26,7 @@
   ],
   "fastlio_sha256": "9756d1cfe85a1c2f2bb1b3d5b468fa2784d063414284411bd53c4d2e2aa7a060",
   "fastlio_source_sha256": "8c6aa099194fefb722e5e98be0ef0f921fcc6f510f8aa48744a41decd7d9820e",
-  "scan_projection_sha256": "7a1ad109b2d61036b7f67d7001a46425b6ce431a1585286def7b65aaf1b937bb",
+  "scan_projection_sha256": "2383f85e408b26de5baf0bb503e98cff320bcc5cc5bb0b3493e920fbb68d1f96",
   "frame_calibration": "AS2_NAV_BASE_FROM_BODY must contain actual mount calibration; no simulated fallback",
   "baseline": "tracking.configure plus runtime.configure_navigation(network=None), Unitree CMU profile; FAST-LIO configure_lio parameter overrides"
 }

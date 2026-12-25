@@ -9,7 +9,10 @@ import time
 
 ROOT = Path.home() / 'as2_platform/maps/nav'
 LOGS = ('nav_localization', 'nav_driver', 'controller_server', 'planner_server',
-        'collision_monitor', 'velocity_smoother', 'bt_navigator', 'nav_sensors')
+        'collision_monitor', 'velocity_smoother', 'bt_navigator', 'nav_sensors',
+        'nav_factory', 'nav_perception', 'scan_planner_node', 'closed_loop_controller',
+        'nav_accumulated', 'as2_ekf', 'sensor_clock',
+        'fastlio_mapping', 'nav_reference', 'map_server', 'behavior_server', 'lifecycle_manager')
 KEY = re.compile('[0-9a-f]{32}')
 
 
@@ -45,7 +48,15 @@ def inspect_nav(root, query):
                 name = ''
             files = [folder/f for f in ('map.pgm', 'map.yaml', 'map.pcd', 'metadata.json')]
             sizes = [f.stat().st_size if not f.is_symlink() and f.is_file() else 0 for f in files]
-            maps.append(dict(id=folder.name, name=name, bytes=sum(sizes),
+            logs = []
+            for source in LOGS:
+                try:
+                    info = (folder/(source+'.log')).lstat()
+                except OSError:
+                    continue
+                if stat.S_ISREG(info.st_mode) and info.st_nlink == 1:
+                    logs.append(source)
+            maps.append(dict(id=folder.name, name=name, bytes=sum(sizes), logs=logs,
                              missing=[f.name for f, size in zip(files, sizes) if not size]))
         mem = dict(line.split(':', 1) for line in Path('/proc/meminfo').read_text().splitlines())
         return dict(clock=int(time.time()), maps=maps, total=len(folders), logs=LOGS, free=shutil.disk_usage(root).free,

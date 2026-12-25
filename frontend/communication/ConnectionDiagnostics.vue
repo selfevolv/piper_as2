@@ -1,7 +1,9 @@
 <script setup>
+import Button from '../shared/ui/Button.vue'
+import Input from '../shared/ui/Input.vue'
 import {ref, computed, reactive, onMounted, onUnmounted, useTemplateRef, inject} from 'vue'
 import {useDiagnosticRtc, useRtc} from './rtc'
-import {SvgIcon} from '../app/workspace.js'
+import {Camera, RefreshCw, Unplug, Network, Activity, ScanSearch} from '@lucide/vue'
 import DeviceLayout from '../shared/components/DeviceLayout.vue'
 
 const config = inject('config')
@@ -97,30 +99,30 @@ onUnmounted(()=>lifetime.abort())
 <div id="diagnostics">
   <section class="control-card" aria-labelledby="connection-title">
     <div class="section-head">
-      <h2 id="connection-title">局域网连接</h2>
+      <h2 id="connection-title"><Network :size="18"/>局域网连接</h2>
       <span class="pill" id="connection" role="status" :data-state="connected?'online':''">{{ badge }}</span>
     </div>
     <p id="hint">仅读取姿态和相机快照。使用真机控制前请先断开诊断连接。</p>
     <form id="connect-form" @submit.prevent="request('connect')" autocomplete="off">
       <label>设备 IP 或序列号
-        <input class="ws-field" id="target" :disabled="locked" v-model="form.target" @input="clear" required
-               maxlength="64" spellcheck="false" placeholder="同一局域网内的 AS2">
+        <Input id="target" :disabled="locked" v-model="form.target" @input="clear" required
+               maxlength="64" spellcheck="false" placeholder="同一局域网内的 AS2"/>
       </label>
       <label>AES 密钥
-        <input class="ws-field" id="key" :disabled="locked" v-model="form.key" type="password" autocomplete="off"
+        <Input id="key" :disabled="locked" v-model="form.key" type="password" autocomplete="off"
                pattern="[0-9a-fA-F]{32}" placeholder="留空使用本机配置" title="32 位十六进制密钥"/>
       </label>
       <details id="interface-field">
         <summary>网卡设置</summary>
         <label>按序列号查找时使用的本机 IPv4
-          <input class="ws-field" id="source" :disabled="locked" v-model="form.source" @input="clear" maxlength="15" placeholder="留空使用默认路由">
+          <Input id="source" :disabled="locked" v-model="form.source" @input="clear" maxlength="15" placeholder="留空使用默认路由"/>
         </label>
       </details>
       <div class="diagnosticActions">
-        <button class="ws-action" type="button" id="check" :disabled="locked||!form.target?.trim()" @click="request('check')">
-          {{ action==='check'?'检测中…':'检测地址' }}
-        </button>
-        <button class="ws-action primary" id="connect" :disabled="locked">{{ action==='connect'?'连接中…':'连接 AS2' }}</button>
+        <Button variant="outline" type="button" id="check" :disabled="locked||!form.target?.trim()" @click="request('check')">
+          <ScanSearch/>{{ action==='check'?'检测中…':'检测地址' }}
+        </Button>
+        <Button type="submit" id="connect" :disabled="locked">{{ action==='connect'?'连接中…':'连接 AS2' }}</Button>
       </div>
     </form>
     <p id="checked" v-text="checked" role="status"></p>
@@ -129,15 +131,15 @@ onUnmounted(()=>lifetime.abort())
       <summary>地址与密钥</summary>
       <p>在路由器的在线设备中查找 AS2 的 IPv4 地址，或输入机身序列号。检测地址无需密钥。连接时优先使用输入的密钥，留空时读取本机 .env 中与 IP 匹配的密钥。</p>
       <p>如需查询密钥，在项目目录的 PowerShell 中运行下方命令，替换邮箱和序列号。第三方 SDK 将登录宇树云并查询绑定设备。国际账号将 cn 改为 global。</p>
-    <code>.\.venv-webrtc\Scripts\unitree-fetch-aes-key.exe --device-type As2 --region cn --email "绑定邮箱" --sn "设备序列号" --quiet</code>
+    <code>.\.venvs\webrtc\Scripts\unitree-fetch-aes-key.exe --device-type As2 --region cn --email "绑定邮箱" --sn "设备序列号" --quiet</code>
     </details>
   </section>
   <section class="control-card" aria-labelledby="state-title">
     <div class="section-head">
-      <h2 id="state-title">设备状态</h2>
+      <h2 id="state-title"><Activity :size="18"/>设备状态</h2>
       <div class="control-header-actions">
-        <button class="ws-action" id="refresh" :disabled="busy" @click="request('status')"><SvgIcon name="reset"/>{{ action==='status'?'刷新中…':'刷新状态' }}</button>
-        <button class="ws-action" id="disconnect" :disabled="busy || !connected" @click="request('disconnect')">{{ action==='disconnect'?'断开中…':'断开连接' }}</button>
+        <Button variant="outline" id="refresh" :disabled="busy" @click="request('status')"><RefreshCw/>{{ action==='status'?'刷新中…':'刷新状态' }}</Button>
+        <Button variant="outline" id="disconnect" :disabled="busy || !connected" @click="request('disconnect')"><Unplug/>{{ action==='disconnect'?'断开中…':'断开连接' }}</Button>
       </div>
     </div>
     <dl class="device-status">
@@ -147,13 +149,13 @@ onUnmounted(()=>lifetime.abort())
     </dl>
     <div class="section-head">
       <h2>前置相机</h2>
-      <button class="ws-action" :class="{primary:connected}" id="snapshot" :disabled="busy || !connected" @click="request('snapshot')">
-        <SvgIcon name="cam"/>{{ action==='snapshot'?'获取中…':'获取快照' }}
-      </button>
+      <Button :variant="connected?'default':'outline'" id="snapshot" :disabled="busy || !connected" @click="request('snapshot')">
+        <Camera/>{{ action==='snapshot'?'获取中…':'获取快照' }}
+      </Button>
     </div>
     <div class="diagnostic-preview">
       <div v-if="!stamp" role="status">
-        <SvgIcon name="cam" :size="30"/>
+        <Camera :size="36" :stroke-width="1.5"/>
         {{ action==='snapshot'?'正在获取快照':connected?'尚未获取快照':'连接后可获取快照' }}
       </div>
       <canvas id="photo" ref="photo" :hidden="!stamp" aria-label="前置相机快照"></canvas>
@@ -163,3 +165,15 @@ onUnmounted(()=>lifetime.abort())
 </div>
 </component>
 </template>
+
+<style scoped>
+#diagnostics .control-card{background:var(--panel,#fff);border-radius:14px;gap:0}
+#diagnostics .section-head h2{display:flex;align-items:center;gap:9px;margin:0}
+#diagnostics #hint{font-size:12px}
+#diagnostics .device-status{gap:0;border:1px solid var(--edge);border-radius:10px;background:var(--surface);padding:12px 0;margin:16px 0}
+#diagnostics .device-status>div{padding:0 14px;overflow-wrap:anywhere}
+#diagnostics .device-status>div+div{border-left:1px solid var(--edge)}
+#diagnostics .diagnostic-preview{background:radial-gradient(ellipse at top,#223451,#101928 80%);border-radius:12px}
+#diagnostics .diagnostic-preview>div{color:#b5c7e2}
+#diagnostics .control-header-actions{display:flex;flex-wrap:wrap;gap:8px}
+</style>

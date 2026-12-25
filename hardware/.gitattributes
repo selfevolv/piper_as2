@@ -1,0 +1,3 @@
+# Preserve upstream files byte-for-byte for SHA256SUMS.
+references/as2/** -text -whitespace
+references/piper/** -text -whitespace

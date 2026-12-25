@@ -1,4 +1,6 @@
 <script setup>
+import Button from '../ui/Button.vue'
+
 import {inject, watch, onBeforeUnmount, onMounted, ref, shallowReactive, useTemplateRef} from 'vue'
 import {useEventListener} from '@vueuse/core'
 import {SvgIcon} from '../../app/workspace'
@@ -42,10 +44,10 @@ defineExpose({update: (...args) => model?.update(...args)})
   <div class="bar">
     <h2 id="poseTitle">{{title}}</h2>
     <div class="right">
-      <button id="enlarge" class="ws-tool" :aria-pressed="expanded" :aria-label="expanded?'收起模型':'放大模型'"
+      <Button variant="ghost" size="icon-sm" id="enlarge" class="ws-tool" :aria-pressed="expanded" :aria-label="expanded?'收起模型':'放大模型'"
               :title="expanded?'收起模型 (Esc)':'放大模型'" @click="expanded=!expanded">
         <SvgIcon :name="expanded?'close':'expand'" :size="18"/>
-      </button>
+      </Button>
     </div>
   </div>
   <div id="robot" ref="host" class="plot" aria-label="AS2 三维关节模型">
@@ -63,24 +65,25 @@ defineExpose({update: (...args) => model?.update(...args)})
     <select id="viewpoint" aria-label="模型视角" :value="ui.view" @change="model?.preset($event.target.selectedIndex)">
       <option v-for="(label,i) in ['斜前方','正面','侧面','俯视','自由视角']" :key="label" :value="i" :hidden="i===4">{{label}}</option>
     </select>
-    <button v-if="piper" id="followBase" :aria-pressed="ui.follow" aria-label="跟随机身"
-            @click="model?.toggleFollow()">{{ui.follow?'跟随机身':'固定视角'}}</button>
-    <button id="markers" :aria-pressed="ui.markers" :disabled="!ui.hasJoints" @click="model?.toggleMarkers()">关节点</button>
-    <button id="homeView" @click="model?.preset(0)"><SvgIcon name="reset" :size="15"/>{{homeLabel}}</button>
+    <Button variant="ghost" size="sm" v-if="piper" id="followBase" :aria-pressed="ui.follow" aria-label="跟随机身"
+            @click="model?.toggleFollow()">{{ui.follow?'跟随机身':'固定视角'}}</Button>
+    <Button variant="ghost" size="sm" id="markers" :aria-pressed="ui.markers" :disabled="!ui.hasJoints" @click="model?.toggleMarkers()">关节点</Button>
+    <Button variant="outline" size="sm" id="homeView" @click="model?.preset(0)"><SvgIcon name="reset" :size="15"/>{{homeLabel}}</Button>
   </div>
   <div class="rpy" id="angles">{{angles}}</div>
 </div>
 </template>
 
 <style>
-.platform #twin button#enlarge{pointer-events:auto;color:var(--ink);background:#ffffffdf;border:1px solid var(--edge);padding:0}
+.platform #twin button#enlarge{pointer-events:auto;color:var(--ink);background:var(--panel);border:1px solid var(--edge);padding:0}
 .platform #twin button#enlarge:hover{background:var(--tint);color:var(--brand)}
 .platform #twin .views :is(button,select){font-size:13px;min-height:var(--control-height);padding:4px 10px}
 #twin #homeView{display:inline-flex;align-items:center;gap:6px}
-.platform #twin .views{gap:8px}
+.platform #twin :is(.views,.rpy){background:var(--panel);color:var(--muted)}
+.platform #twin .views{gap:6px;padding:9px 12px;border-top:1px solid var(--edge);flex-wrap:wrap}
 .platform #twin .indicators :is(#mode,#jointCount):not(:empty){font-weight:500;color:var(--muted)}
 #twin .footfall{position:absolute;top:88px;left:16px;display:flex;gap:8px;align-items:center;pointer-events:none;font-size:12px;flex-wrap:wrap}
-#twin .footfall :is(b,span){padding:4px 7px;border-radius:5px;background:#ffffffdc;color:var(--muted)}
+#twin .footfall :is(b,span){padding:4px 7px;border-radius:5px;background:var(--panel);color:var(--muted)}
 #twin .footfall b{color:var(--ink)}
 #twin .footfall [data-contact=true]{background:#d6f5e9;color:#065e48}
 #twin .footfall [data-contact=false]{background:#fff1db;color:#864308}

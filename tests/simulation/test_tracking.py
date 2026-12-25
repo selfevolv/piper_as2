@@ -10,9 +10,9 @@ from unittest.mock import patch
 
 import numpy as np
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[2]/"ros2_ws/src/as2_localization"))
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]/"simulation/src/as2_localization"))
 from as2_localization import tracking
-from as2_localization.as2 import RADIUS, STOP_RADIUS
+from shared.as2 import RADIUS, STOP_RADIUS
 
 
 class OnboardTracking(unittest.TestCase):

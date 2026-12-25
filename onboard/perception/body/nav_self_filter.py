@@ -139,7 +139,7 @@ class Model:
 
     def filter(self, cloud, q, counts=None):
         frames = self.poses(q)
-        ix = np.arange(len(cloud))
+        ix = slice(None)
         if hasattr(self, 'grids'):
             # Bound the articulated meshes in sensor coordinates, including
             # the half-sample margin of nearest-neighbour grid lookup.
@@ -151,7 +151,11 @@ class Model:
                 center = t[:3, 3] + t[:3, :3] @ (start + (size - self.pitch)/2)
                 extent = np.abs(t[:3, :3]) @ (size/2)
                 lo, hi = np.minimum(lo, center - extent), np.maximum(hi, center + extent)
-            ix = np.flatnonzero(((cloud >= lo) & (cloud <= hi)).all(axis=1))
+            x, y, z = cloud.T
+            ix = np.flatnonzero((x >= lo[0]) & (x <= hi[0]) & (y >= lo[1]) &
+                                (y <= hi[1]) & (z >= lo[2]) & (z <= hi[2]))
+            if not ix.size:
+                return cloud
         points = cloud[ix] @ self.mount[:3, :3].T + self.mount[:3, 3]
         if hasattr(self, 'grids'):
             own = self.mesh_mask(points, frames, counts)
@@ -159,6 +163,10 @@ class Model:
             own = self.native_mask(points, frames)
         else:
             own = self.reference_mask(points, frames, counts)
+        if not own.any():
+            return cloud
+        if not hasattr(self, 'grids'):
+            return cloud[~own]
         keep = np.ones(len(cloud), dtype=bool)
         keep[ix[own]] = False
         return cloud[keep]

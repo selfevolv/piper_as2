@@ -3,12 +3,12 @@
 在 Windows 仓库根目录执行。依赖已有工作台环境，首次准备方式见 [Windows 安装](../../README.md) 和 [模型说明](piper-model.md)。仿真不创建 DDS 设备客户端或 CAN 会话。
 
 ```powershell
-python script/setup/setup_as2.py sim
+python scripts/setup/setup_as2.py sim
 $env:PYTHONPATH="web"
-.venv-sim/Scripts/python.exe script/setup/setup-as2-sim.py --fetch
-.venv-sim/Scripts/python.exe -m simulation.piper_model
+.venvs/sim/Scripts/python.exe scripts/setup/setup-as2-sim.py --fetch
+.venvs/sim/Scripts/python.exe -m simulation.piper_model
 Remove-Item Env:PYTHONPATH
-.\script\launch\start-as2.ps1
+.\scripts\launch\start-as2.ps1
 ```
 
 打开 [物理实验](http://127.0.0.1:8765/simulation?mode=mujoco)，选择「全身协同」。工作台默认运行四足版。固定视角下可对照地面轨迹观察位移，四个足端标签显示 MuJoCo 接触状态。点击「跟随机身」切换视角。完成后机器人站立，重置再开始可重演。跨工位实验使用下文的 WSL 入口。
@@ -20,7 +20,7 @@ Remove-Item Env:PYTHONPATH
 ## 离线检查
 
 ```powershell
-python script/verification/verify-offline.py
-.venv-sim/Scripts/python.exe -X utf8 -m unittest discover -s tests/simulation -p test_whole_body.py -v
-.venv-sim/Scripts/python.exe -X utf8 -m unittest discover -s tests/simulation -p test_manipulation.py -v
+python scripts/verification/verify-offline.py
+.venvs/sim/Scripts/python.exe -X utf8 -m unittest discover -s tests/simulation -p test_whole_body.py -v
+.venvs/sim/Scripts/python.exe -X utf8 -m unittest discover -s tests/simulation -p test_manipulation.py -v
 ```

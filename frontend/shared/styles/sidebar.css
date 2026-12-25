@@ -1,8 +1,8 @@
 :root{
-  --se-sidebar-background:#0c1e38;
-  --se-sidebar-text:#c6d4e8;
-  --se-sidebar-accent:#ffffff;
-  --se-sidebar-selected-background:var(--brand);
+  --se-sidebar-background:var(--panel);
+  --se-sidebar-text:var(--ink);
+  --se-sidebar-accent:var(--accent);
+  --se-sidebar-selected-background:var(--tint);
   --se-font:var(--ui-font);
   --se-brand-size:18px;
   --se-brand-weight:650;
@@ -28,7 +28,7 @@
 }
 .sidebar.se-sidebar,.se-sidebar{box-sizing:border-box;background:var(--se-sidebar-background)!important;color:var(--se-sidebar-text);font-family:var(--se-font);font-size:var(--se-nav-size)}
 .se-sidebar .brand{display:flex;align-items:center;gap:var(--se-brand-gap);flex-shrink:0;min-height:var(--se-brand-height);margin:0;padding:var(--se-brand-padding);border-bottom:1px solid color-mix(in srgb,var(--se-sidebar-text) 25%,transparent);color:var(--se-sidebar-text)}
-.se-sidebar .company-brand-mark{width:var(--se-logo-size);height:var(--se-logo-size);flex:none;color:#7bb2ff}
+.se-sidebar .company-brand-mark{width:var(--se-logo-size);height:var(--se-logo-size);flex:none;color:var(--accent)}
 .se-sidebar .brand strong{display:block;font-family:var(--se-font);font-size:var(--se-brand-size);font-weight:var(--se-brand-weight);letter-spacing:-.02em;line-height:var(--se-brand-line-height);white-space:nowrap}
 .se-sidebar .brand small{display:block;margin-top:2px;font-size:var(--se-caption-size);font-weight:400;letter-spacing:normal;color:color-mix(in srgb,var(--se-sidebar-text) 70%,var(--se-sidebar-background))}
 .se-sidebar .nav-scroller{padding:var(--se-nav-scroll-padding);overflow-y:auto;min-height:0;flex:1}
@@ -40,7 +40,7 @@
 .se-sidebar .nav-item:focus-visible{outline:2px solid var(--se-sidebar-accent);outline-offset:-2px}
 @media(prefers-reduced-motion:reduce){.se-sidebar .nav-item{transition:none}}
 
-.sidebar.se-sidebar{padding:0;gap:0;width:184px;min-width:184px;height:100vh;overflow:hidden}.se-sidebar .nav-scroller{display:block}
+.sidebar.se-sidebar{border-right:1px solid var(--edge);padding:0;gap:0;width:184px;min-width:184px;height:100vh;overflow:hidden}.se-sidebar .nav-scroller{display:block}
 @media(max-width:800px){
   .sidebar.se-sidebar{position:static;display:block;width:100%;height:auto;min-width:0}
   .sidebar.se-sidebar .brand{min-height:var(--se-brand-height)}

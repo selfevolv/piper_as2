@@ -57,7 +57,7 @@ export function renderer(scaleLabel,cut,{canvas,cloud:container,viewport,scale:s
       scene3d=stage(container,{bg:viewBackground.value})
       const {scene}=scene3d
       groundGrid(scene,60,60,0x42607e,0x243852,-.035)
-      cloud=mapLayer(scene3d,2.25,(c,z)=>c.setHSL(.61-T.MathUtils.clamp(z/2.2,0,1)*.57,.9,.61))
+      cloud=mapLayer(scene3d)
       cloud.cut(cut.value?1.6:null)
       route=trajectory(scene,0x57e4ff)
     }

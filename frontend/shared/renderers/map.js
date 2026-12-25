@@ -49,9 +49,10 @@ function raster(g,style){
   for(let i=0;i<data.length;i++){
     const v=data.charCodeAt(i)
     let color
-    if(style==='map'&&!dark)color=v===255?[221,230,237,255]:v>50?[38,67,104,255]:[255,255,255,255]
-    else if(style==='map')color=v===255?[19,35,55,255]:v>50?[185,208,229,255]:[33,57,79,255]
-    else if(v>0&&v<255)color=style==='local'?[226,121,212,30+v*1.35]:v===100?[190,211,231,220]:
+    if(v===255)continue
+    if(style==='map'&&!dark)color=v>50?[38,67,104,255]:[255,255,255,255]
+    else if(style==='map')color=v>50?[185,208,229,255]:[33,57,79,255]
+    else if(v>0)color=style==='local'?[226,121,212,30+v*1.35]:v===100?[190,211,231,220]:
       v>97?[244,124,86,84]:[255,183,99,v*.95]
     if(color)pixels.data.set(color,4*i)
   }
@@ -68,7 +69,7 @@ export function onboardGrid(grid){
   const [cx,cy]=toMap(width/2,height/2)
   const c=Math.abs(Math.cos(yaw)),s=Math.abs(Math.sin(yaw))
   const w=width*c+height*s,h=height*c+width*s
-  const tile=mapTile(grid,darkView.value)
+  const tile=mapTile(grid,darkView.value,true)
   const area=knownArea(width,height,res,origin,yaw,i=>grid.pixels[i]===254)
   return {source:grid,area,w,h,res,x:cx-w*res/2,y:cy-h*res/2,origin,yaw,tile,
     contains(point){
@@ -79,7 +80,7 @@ export function onboardGrid(grid){
 
 export function chart(canvas,ui,options,select,obstacle){
   const ctx=canvas.getContext('2d')
-  let state,target,preview,stops=[],editable=false,drag,scale=1,ox=0,oy=0,zoom=1,panX=0,panY=0
+  let state,target,preview,stops=[],editable=false,overlay=false,drag,scale=1,ox=0,oy=0,zoom=1,panX=0,panY=0
   let offsetX=0,offsetY=0,centerX=0,centerY=0
   let fittedKey,area
   function framing(g,s){
@@ -107,7 +108,7 @@ export function chart(canvas,ui,options,select,obstacle){
     ctx.setTransform(dpr,0,0,dpr,0,0)
     const dark=darkView.value,ink=dark?'#aec5d8':'#405873'
     const major=dark?'#a8c9e322':'#36567a21',minor=dark?'#a8c9e311':'#36567a11'
-    ctx.fillStyle=options.background||viewBackground.value;ctx.fillRect(0,0,w,h)
+    ctx.fillStyle=options.background||state?.structure?.background||viewBackground.value;ctx.fillRect(0,0,w,h)
     const s=state,g=s?.map
     // Without a grid, draw only measured laser returns in the odometry frame.
     // No raster is synthesized, and target picking still requires a real map.
@@ -170,8 +171,11 @@ export function chart(canvas,ui,options,select,obstacle){
       ctx.save();ctx.imageSmoothingEnabled=false
       if(grid.tile){
         ctx.translate(...pixel(grid.origin));ctx.rotate(-grid.yaw)
-        const height=grid.tile.height*grid.res*scale
-        ctx.drawImage(grid.tile,0,-height,grid.tile.width*grid.res*scale,height)
+        const structure=name==='map'&&s.structure
+        const tile=structure?.tile||grid.tile,unit=grid.res*scale
+        ctx.translate(0,-tile.height*unit)
+        ctx.drawImage(tile,0,0,tile.width*unit,tile.height*unit)
+        if(structure)structure.draw(ctx,unit,s.showObjects)
         ctx.restore()
         return
       }
@@ -197,14 +201,16 @@ export function chart(canvas,ui,options,select,obstacle){
     }
     if(options.showGlobal)layer(s.global,'global')
     if(options.showLocal)layer(s.local,'local')
-    const gap=scale>85?.25:scale>32?.5:scale>16?1:scale>6?2:5
-    for(let i=Math.floor(-ox/(gap*scale));i*gap*scale+ox<w;i++){
-      const x=ox+i*gap*scale
-      line([[x,0],[x,h]],(i*gap)%1===0?major:minor,1)
-    }
-    for(let i=Math.floor((oy-h)/(gap*scale));oy-i*gap*scale>0;i++){
-      const y=oy-i*gap*scale
-      line([[0,y],[w,y]],(i*gap)%1===0?major:minor,1)
+    if(!s.structure){
+      const gap=scale>85?.25:scale>32?.5:scale>16?1:scale>6?2:5
+      for(let i=Math.floor(-ox/(gap*scale));i*gap*scale+ox<w;i++){
+        const x=ox+i*gap*scale
+        line([[x,0],[x,h]],(i*gap)%1===0?major:minor,1)
+      }
+      for(let i=Math.floor((oy-h)/(gap*scale));oy-i*gap*scale>0;i++){
+        const y=oy-i*gap*scale
+        line([[0,y],[w,y]],(i*gap)%1===0?major:minor,1)
+      }
     }
     if(s.crate){
       const [x,y]=pixel(s.crate),r=scale*.34
@@ -224,6 +230,10 @@ export function chart(canvas,ui,options,select,obstacle){
         if(options.laserHit(s.scan[i]))dot(q,w<500?1.05:1.85,dark?'#45efd3':'#008976')
       })
     }
+    if(options.showPlan!==false)for(const segment of s.previewPaths||[]){
+      const pixels=segment.map(pixel)
+      line(pixels,'#071f4aa6',7);line(pixels,'#70a6ff',3.5)
+    }
     const path=options.showPlan===false?null:s.path?.map(pixel)
     line(path,'#071f4aa6',7);line(path,'#70a6ff',3.5)
     path?.forEach((v,i)=>{if(i%25===0)dot(v,2.2,'#dbeaff')})
@@ -233,13 +243,18 @@ export function chart(canvas,ui,options,select,obstacle){
       dot(arc.at(-1),4,'#43ec9d','#052f29',1.5)
     }
     if(options.showTrail)line(s.trail?.map(pixel),dark?'#48e4ff':'#007f9b',3,[6,4])
-    if(!editable||!options.markers)stops.forEach(station)
-    options.markers?.(stops.map(p=>p&&pixel(p)))
-    const goal=drag?.start&&ui.tool==='pick'&&!drag.pan?drag.goal:stops.length?null:target
+    if(!options.markers||!overlay)stops.forEach(station)
+    const picking=drag&&ui.tool==='pick'&&!drag.pan&&editable
+    const goal=picking?drag.goal:stops.length?null:target
+    const placing=picking&&options.markers
+    const [gx,gy]=placing?pixel(goal):[]
+    options.markers?.(stops.map(p=>p&&pixel(p)),placing?{
+      x:gx,y:gy,yaw:goal[2]==null?null:Math.round(goal[2]*180/Math.PI)
+    }:null)
     if(goal){
       const [x,y]=pixel(goal)
       dot([x,y],14,'#2267f2','#fff',2);dot([x,y],3,'#fff')
-      bearing(x,y,goal[2],'#fff')
+      if(!placing)bearing(x,y,goal[2],'#fff')
     }
     if(s.trail?.length&&s.travel>.55){
       const [x,y]=pixel(s.trail[0]);dot([x,y],5,'#15294b','#71eaff',2)
@@ -305,6 +320,7 @@ export function chart(canvas,ui,options,select,obstacle){
     const start=pos(e),pt=meter(start)
     drag={id:e.pointerId,start,px:offsetX,py:offsetY,goal:[...pt,null],
       pan:ui.tool==='pan'||ui.tool==='pick'&&!editable||e.button===2||e.shiftKey}
+    if(!drag.pan&&ui.tool==='pick')draw()
   }
   canvas.oncontextmenu=e=>e.preventDefault()
   canvas.onpointermove=e=>{
@@ -318,6 +334,7 @@ export function chart(canvas,ui,options,select,obstacle){
       if(dx||dy)options.followMap=false
       panX=drag.px+dx;panY=drag.py+dy
     }
+    else if(ui.tool==='pick')drag.goal[2]=Math.hypot(dx,dy)>7?Math.atan2(-dy,dx):null
     else if(Math.hypot(dx,dy)>7)drag.goal[2]=Math.atan2(-dy,dx)
     draw()
   }
@@ -341,6 +358,21 @@ export function chart(canvas,ui,options,select,obstacle){
     zoom=next;draw()
   }
   canvas.onwheel=e=>{e.preventDefault();magnify(Math.exp(-e.deltaY*.001),pos(e)) }
+  function fitStops(){
+    const points=stops.filter(Boolean).map(pixel)
+    if(!points.length||!state?.map||options.showTerrain||canvas.parentElement.id==='world')return
+    const xs=points.map(p=>p[0]),ys=points.map(p=>p[1])
+    const left=Math.min(...xs),right=Math.max(...xs),top=Math.min(...ys),bottom=Math.max(...ys)
+    const w=canvas.clientWidth,h=canvas.clientHeight
+    // Leave the deck toolbar, scale and pin labels outside the fitted bounds.
+    const k=Math.min((w-80)/(right-left),(h-128)/(bottom-top))
+    if(k<=0)return
+    const next=Number.isFinite(k)?Math.min(options.maxZoom??4,Math.max(.25,zoom*k)):zoom
+    options.followMap=false
+    panX=w/2-centerX+(centerX+offsetX-(left+right)/2)*next/zoom
+    panY=h/2-centerY+(centerY+offsetY-(top+bottom)/2)*next/zoom
+    zoom=next;drag=null;draw()
+  }
   function fit(){
     options.followMap=false
     zoom=1;panX=panY=0;drag=null;draw()
@@ -351,7 +383,7 @@ export function chart(canvas,ui,options,select,obstacle){
   watch(options,draw)
   watch(()=>ui.heights,()=>{preview=null;draw()})
   onScopeDispose(()=>{observer.disconnect();cache.clear()})
-  return {fit,magnify,meter,update(s,goal,waypoints,canPick){
-    state=s;target=goal;stops=waypoints;editable=canPick;draw()
+  return {fit,fitStops,magnify,meter,pixel,update(s,goal,waypoints,canPick,hasOverlay=canPick){
+    state=s;target=goal;stops=waypoints;editable=canPick;overlay=hasOverlay;draw()
   }}
 }

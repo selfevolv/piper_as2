@@ -1,4 +1,5 @@
 <script setup>
+import Button from '../../shared/ui/Button.vue'
 import {SvgIcon} from '../../app/workspace.js'
 
 const props=defineProps({inline:Boolean,options:Array,value:String,title:String,summary:String,state:String,back:Boolean,error:String})
@@ -21,7 +22,7 @@ function choose(event){
         <option v-for="option in options" :key="option.id" :value="option.id" :disabled="option.disabled"
                 :data-detail="option.detail" :title="option.detail">{{option.label}}</option>
       </select>
-      <button v-if="back" id="backMap" title="在数据中查看当前地图" aria-label="返回地图" @click="emit('back')"><SvgIcon name="expand" :size="15"/></button>
+      <Button variant="outline" size="sm" v-if="back" id="backMap" title="在数据中查看当前地图" aria-label="返回地图" @click="emit('back')"><SvgIcon name="expand" :size="15"/></Button>
     </div>
     <span v-if="error" role="alert">{{error}}</span>
     <span v-if="state" class="navLocator" :class="{located:state==='已定位'}" role="status">{{state}}<slot/></span>

@@ -1,6 +1,6 @@
 import {computed, onScopeDispose, shallowReactive, shallowRef, watch} from 'vue'
 import {settled} from '../../control/input/motion.js'
-import fallbackMotion from '../../../backend/control/teleop/motion.json' with {type:'json'}
+import fallbackMotion from '../../../workstation/control/teleop/motion.json' with {type:'json'}
 
 // Manual simulation rates respect each server limit without changing hardware defaults.
 export function simulationControlConfig(config={}){

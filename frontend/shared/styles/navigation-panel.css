@@ -118,8 +118,8 @@
   margin:4px 0 0;min-width:148px}
 .navigationPanel .navMore:hover{background:var(--tint)}
 .navigationPanel #patrolClear{color:var(--danger,#bd3232)}
-.navigationPanel :is(.pointChooser,.taskModes) svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linejoin:round}
-.navigationPanel .routeTitle,.navigationPanel .pointChooser,.navigationPanel .navCycles,.navigationPanel .navCycles>div{display:flex;align-items:center;gap:8px}
+.navigationPanel .taskModes svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linejoin:round}
+.navigationPanel .routeTitle,.navigationPanel .navCycles,.navigationPanel .navCycles>div{display:flex;align-items:center;gap:8px}
 .navigationPanel #savedRoute,.navigationPanel .routeMenu button{
   display:flex;align-items:center;gap:9px;min-height:36px;padding:7px 10px;font:inherit;color:var(--nav-ink);text-align:left
 }
@@ -143,11 +143,6 @@
 .navigationPanel .routeMenu .newRoute+button:before{content:'';position:absolute;inset:-3px 8px auto;height:1px;background:var(--nav-line)}
 .navigationPanel .routeMenu button[aria-current=true]:not(.newRoute){background:var(--tint);color:var(--nav-accent)}
 .navigationPanel .routeMenu button:focus-visible{outline:2px solid var(--nav-accent);outline-offset:-2px}
-.navigationPanel .pointChooser{position:relative;cursor:pointer;margin:0}
-.navigationPanel .pointChooser select{position:absolute;inset:0;opacity:0;width:100%;height:100%;cursor:pointer}
-.navigationPanel .pointChooser:focus-within{outline:2px solid var(--nav-accent);outline-offset:2px}
-.navigationPanel .pointChooser{justify-content:center;height:36px;border-radius:8px;background:var(--tint,#f3f7ff);color:var(--accent,var(--nav-accent));font-weight:500}
-.navigationPanel .pointChooser:has(:disabled){opacity:.56;cursor:default}
 .navigationPanel .navCycles{justify-content:space-between;border-top:1px solid var(--nav-line);padding-top:16px}
 .navigationPanel .navCycles>div{border:1px solid var(--nav-line);border-radius:8px;gap:0;overflow:hidden}
 .navigationPanel .navCycles button,.navigationPanel #patrolLoops{appearance:textfield;background:transparent;color:inherit;font:inherit;height:30px;padding:0;width:36px;text-align:center;border:0}

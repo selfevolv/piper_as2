@@ -1,4 +1,8 @@
 <script setup>
+import {bytes as size} from './library.js'
+import {HardDrive} from '@lucide/vue'
+import Input from '../../shared/ui/Input.vue'
+import Button from '../../shared/ui/Button.vue'
 import {computed, defineAsyncComponent, h, ref, watch} from 'vue'
 import OrinOffline from '../../communication/OrinOffline.vue'
 import {useDevice} from '../../communication/device.js'
@@ -51,10 +55,6 @@ watch(previewId,async(id,_,cleanup)=>{
   }catch{if(!stale)references.value='目录暂不可用'}
 })
 const busy=computed(()=>loading.value||!!working.value)
-function size(n) {
-  const unit=n>=2**30?3:n>=2**20?2:n>=1024?1:0
-  return Number((n/1024**unit).toFixed(unit===3?2:1))+' '+['B','KiB','MiB','GiB'][unit]
-}
 function sum(rows){return rows.reduce((a,r)=>a+r.bytes,0)}
 const labels={PARTIAL:'采集不完整',FAILED:'采集失败',STOPPED:'已停止',COMPLETED:'已完成',LOCAL:'本机录包',SKIP:'暂不支持','SKIP-SQLite':'含数据库临时文件','-':'未标记'}
 const rows=computed(()=>data.value.rows.map(([bytes,key,state])=>({
@@ -232,40 +232,33 @@ watch(()=>device.storage,()=>{
 watch(source,()=>{dialog.value?.close();confirmDialog.value?.close();scan()},{immediate:true})
 </script>
 <template>
-<div class="storage" :class="{compact:local,disconnected:offline}">
+<div class="storage" :class="{disconnected:offline}">
   <div class="tools">
-    <div class="switch" aria-label="存储位置">
-      <button v-for="[id,name,icon] in [['orin','机载电脑','disk'],['local','本机存储','pc']]" :key="id"
-              :aria-pressed="source===id" :disabled="!!working" @click="emit('show',id==='local'?'#library':'#onboard')"><Icon :name="icon"/>{{name}}</button>
+    <div class="switch" role="group" aria-label="存储位置">
+      <Button variant="ghost" size="sm" v-for="[id,name,icon] in [['orin','机载电脑','disk'],['local','本机存储','pc']]" :key="id"
+              :aria-pressed="source===id" :disabled="!!working" @click="emit('show',id==='local'?'#library':'#onboard')"><Icon :name="icon"/>{{name}}</Button>
     </div>
     <template v-if="local&&data">
       <div class="localCapacity" :title="data.location">
-        <span>本机可用 {{size(data.free)}} / {{size(data.total)}}</span>
+        <span>可用 {{size(data.free)}} · 总计 {{size(data.total)}}</span>
         <div class="meter"><i v-for="g in groups" :key="g.id" :style="{width:g.bytes/data.total*100+'%',background:g.color}" :title="g.label+' '+size(g.bytes)"/></div>
       </div>
-      <button v-if="Object.keys(data.downloads||{}).length" class="outline" @click="downloads.showModal()">原始下载 · {{Object.keys(data.downloads).length}}</button>
+      <Button variant="outline" size="sm" v-if="Object.keys(data.downloads||{}).length" class="outline" @click="downloads.showModal()">原始下载 · {{Object.keys(data.downloads).length}}</Button>
     </template>
     <span class="stamp" v-if="updated&&data">{{stale?'上次读取':'更新于'}} {{updated}}</span>
-    <button v-if="!offline" class="outline" :disabled="busy" @click="scan();if(local)emit('refresh')"><Icon name="refresh"/>{{loading?'读取中':'刷新'}}</button>
+    <Button variant="outline" size="sm" v-if="!offline" class="outline" :title="local?'刷新存储空间和资源列表':'刷新机载存储'" :disabled="busy" @click="scan();if(local)emit('refresh')"><Icon name="refresh"/>{{loading?'读取中':'刷新'}}</Button>
   </div>
   <div v-if="error&&(local||summary)" class="notice" role="alert">{{error}}</div>
   <OrinOffline v-if="offline"/>
-  <div v-else-if="!summary&&!local" class="empty" role="status"><Icon :name="local?'pc':'disk'"/>
+  <div v-else-if="!local" class="inventory">
+  <div v-if="!summary" class="empty" role="status"><Icon name="disk"/>
     <span :role="error?'alert':null">{{loading?'读取中…':error||'存储暂不可用'}}</span>
-    <button v-if="!loading" class="outline" @click="scan()">重试</button>
+    <Button variant="outline" size="sm" v-if="!loading" class="outline" @click="scan()">重试</Button>
   </div>
-  <template v-if="summary&&!local">
+  <template v-else>
     <div class="block hero">
       <div class="identity">
-        <svg width="64" height="56" viewBox="0 0 72 60" aria-hidden="true">
-          <defs><linearGradient id="case" x2="0.4" y2="1"><stop stop-color="#f3f8ff"/><stop offset="1" stop-color="#b2c6e1"/></linearGradient></defs>
-          <path d="M6 39L16 9Q17 6 21 6H51Q55 6 56 9L66 39V49Q66 54 61 54H11Q6 54 6 49Z" fill="#7c91ae"/>
-          <path d="M6 39L16 9Q17 6 21 6H51Q55 6 56 9L66 39Z" fill="url(#case)" stroke="#a5b8d1"/>
-          <rect x="6" y="36" width="60" height="16" rx="5" fill="#b1c2d9"/>
-          <rect x="10" y="39" width="52" height="10" rx="3" fill="#334966"/>
-          <circle cx="55" cy="44" r="2" fill="#62eed2"/>
-          <path d="M15 44h20M24 14h24m-25 4h26m-27 4h28" stroke="#879cb9" stroke-width="2" stroke-linecap="round"/>
-        </svg>
+        <HardDrive class="driveIcon" :size="42" :stroke-width="1.5"/>
         <div><h2>AS2 · Orin</h2><small>{{channels[summary.channel]||'机载固态硬盘'}}</small></div>
         <div class="capacity"><b>{{size(summary.free)}}</b> 可用<small>总容量 {{size(summary.total)}}</small></div>
       </div>
@@ -277,7 +270,7 @@ watch(source,()=>{dialog.value?.close();confirmDialog.value?.close();scan()},{im
         <span><i style="background:#e9eef5"/>可用空间</span></div>
     </div>
   </template>
-  <template v-if="data&&!local">
+  <template v-if="data">
     <div class="columns">
       <div class="block"><h3>空间分布</h3>
         <button class="line" v-for="g in groups" :key="g.id" @click="g.id==='recordings'?show('all'):inspect(null,g)">
@@ -299,15 +292,15 @@ watch(source,()=>{dialog.value?.close();confirmDialog.value?.close();scan()},{im
           <option value="all">全部录包</option><option value="partial">未完整采集</option><option value="failed">采集失败</option>
           <option value="copy">副本待校验</option><option value="skip">暂不处理</option>
         </select>
-        <label class="search"><Icon name="search"/><input v-model="query" placeholder="搜索录包编号" @input="reset"></label>
+        <label class="search"><Icon name="search"/><Input v-model="query" aria-label="搜索录包编号" placeholder="搜索录包编号" @input="reset"/></label>
       </div>
       <div v-if="picked.length||working||message" class="batch" role="status">
         {{working||message||('已选 '+picked.length+' 组 · '+size(sum(picked)))}}
         <div v-if="picked.length&&!busy" class="actions">
-          <button v-if="newFiles.length" class="primary" @click="transfer(newFiles)">下载到本机{{unchecked.length?' · '+newFiles.length:''}}</button>
-          <button v-if="unchecked.length" class="outline" @click="transfer(unchecked)">校验副本{{newFiles.length?' · '+unchecked.length:''}}</button>
-          <button class="danger" @click="askDelete(picked)">删除机载数据</button>
-          <button aria-label="取消选择" @click="reset"><Icon name="close"/></button>
+          <Button size="sm" v-if="newFiles.length" class="primary" @click="transfer(newFiles)">下载到本机{{unchecked.length?' · '+newFiles.length:''}}</Button>
+          <Button variant="outline" size="sm" v-if="unchecked.length" class="outline" @click="transfer(unchecked)">校验副本{{newFiles.length?' · '+unchecked.length:''}}</Button>
+          <Button variant="ghost" size="sm" class="danger" @click="askDelete(picked)">删除机载数据</Button>
+          <Button variant="ghost" size="icon-sm" aria-label="取消选择" @click="reset"><Icon name="close"/></Button>
         </div>
       </div>
       <div class="tableWrap"><table><thead><tr>
@@ -326,8 +319,9 @@ watch(source,()=>{dialog.value?.close();confirmDialog.value?.close();scan()},{im
       <p v-if="!visible.length">没有符合条件的录包</p>
     </div>
   </template>
+  </div>
   <dialog ref="downloads" aria-label="原始下载">
-    <div class="tools"><h3>原始下载</h3><button @click="downloads.close()" aria-label="关闭下载列表"><Icon name="close"/></button></div>
+    <div class="tools"><h3>原始下载</h3><Button variant="ghost" size="icon-sm" @click="downloads.close()" aria-label="关闭下载列表"><Icon name="close"/></Button></div>
     <p>{{data?.location}}/orin-backups</p>
     <div v-for="(bytes,key) in data?.downloads" :key="key" class="line">{{key}}<span>{{size(bytes)}}</span></div>
   </dialog>
@@ -338,11 +332,11 @@ watch(source,()=>{dialog.value?.close();confirmDialog.value?.close();scan()},{im
     <div class="removeList">
       <div v-for="r in deleting" :key="r.key" class="line">{{r.key}}<span>{{r.verified?'本机已校验':r.copy?'副本未校验':'未找到副本'}}</span></div>
     </div>
-    <div class="actions"><button class="outline" autofocus :disabled="busy" @click="confirmDialog.close()">取消</button>
-      <button class="danger" :disabled="busy" @click="removeSelected">{{working?'删除中…':'永久删除机载原件'}}</button></div>
+    <div class="actions"><Button variant="outline" size="sm" class="outline" autofocus :disabled="busy" @click="confirmDialog.close()">取消</Button>
+      <Button variant="ghost" size="sm" class="danger" :disabled="busy" @click="removeSelected">{{working?'删除中…':'永久删除机载原件'}}</Button></div>
   </dialog>
   <dialog ref="dialog" aria-label="存储详情" @close="detail=null">
-    <div class="tools"><h3>{{detail?'录包详情':breakdown?.label}}</h3><button aria-label="关闭详情" @click="dialog.close()"><Icon name="close"/></button></div>
+    <div class="tools"><h3>{{detail?'录包详情':breakdown?.label}}</h3><Button variant="ghost" size="icon-sm" aria-label="关闭详情" @click="dialog.close()"><Icon name="close"/></Button></div>
     <template v-if="detail">
       <h2>{{detail.key}}</h2>
       <p>{{size(detail.bytes)}} · {{labels[detail.state]}}</p>
@@ -360,7 +354,7 @@ watch(source,()=>{dialog.value?.close();confirmDialog.value?.close();scan()},{im
       <p v-if="detail.skip">录包结构未识别或存在 SQLite 临时文件，暂不处理。</p>
       <template v-else>
         <p v-if="!detail.copy">下载后自动校验。标准录包进入本机资源库，其他格式保留在原始下载中。</p>
-        <button class="primary" :disabled="busy||stale||detail.verified" @click="transfer([detail])">{{detail.verified?'已校验':detail.copy?'校验本机副本':'下载到本机'}}</button>
+        <Button size="sm" class="primary" :disabled="busy||stale||detail.verified" @click="transfer([detail])">{{detail.verified?'已校验':detail.copy?'校验本机副本':'下载到本机'}}</Button>
       </template>
       <p role="status" v-if="working||message">{{working||message}}</p>
     </template>
@@ -374,11 +368,9 @@ watch(source,()=>{dialog.value?.close();confirmDialog.value?.close();scan()},{im
 </template>
 <style scoped>
 .storage.disconnected{display:flex;flex-direction:column;box-sizing:border-box;min-height:calc(100dvh - var(--bench-top,58px));padding-bottom:80px}
-.storage.compact{max-width:none;margin:0;padding:12px var(--pad);background:white;border-bottom:1px solid var(--edge)}
-.compact .tools{margin:0}
-.compact .notice{margin:8px 0 0;padding:6px}
-.compact .switch{margin-right:12px}
-.localCapacity{min-width:210px;color:#475f7e;font-size:12px;margin-right:auto}
+.storage>.tools{margin:0;padding:12px var(--pad);background:white;border-bottom:1px solid var(--edge);justify-content:flex-start}
+.storage>.notice{margin:8px var(--pad) 0;padding:6px}
+.localCapacity{min-width:210px;color:#475f7e;font-size:12px}
 .localCapacity .meter{height:6px;margin:5px 0 0}
 .storage .actions{display:flex;gap:12px;align-items:center;justify-content:flex-end;flex-wrap:wrap}
 .storage .danger,.storage button.danger{color:#ae2e36}
@@ -387,8 +379,9 @@ watch(source,()=>{dialog.value?.close();confirmDialog.value?.close();scan()},{im
 .removeList{max-height:36vh;overflow:auto;margin:12px 0 22px}
 .storage .batch{flex-wrap:wrap}
 
-.storage{max-width:1180px;margin:auto;padding:22px clamp(16px,3vw,44px) 48px;color:#1b2e48;font:14px/1.5 var(--ui-font);font-variant-numeric:tabular-nums}
-.storage :is(button,input,select){margin:0;color:inherit;font:inherit;background:none;border:0;border-radius:0;padding:0;box-shadow:none;min-height:0}
+.inventory{max-width:1180px;margin:auto;padding:22px clamp(16px,3vw,44px) 48px}
+.storage{color:#1b2e48;font:14px/1.5 var(--ui-font);font-variant-numeric:tabular-nums}
+.storage :is(button,input,select):not([data-slot]){margin:0;color:inherit;font:inherit;background:none;border:0;border-radius:0;padding:0;box-shadow:none;min-height:0}
 .storage button,.tools,.switch,.identity,.line,.legend,.legend span,.search,.batch{display:flex;align-items:center;gap:8px}
 .storage button:disabled{cursor:default;opacity:.6}
 .storage button:hover:not(:disabled){color:#195ec6}
@@ -397,20 +390,21 @@ watch(source,()=>{dialog.value?.close();confirmDialog.value?.close();scan()},{im
 .storage small,.stamp,.storage p{display:block;font-size:12px;color:#66778d;line-height:1.6;margin-top:3px;font-weight:400}
 .storage p{font-size:14px;margin:14px 0}
 .tools{margin-bottom:16px;flex-wrap:wrap}
-.switch{border-radius:10px;background:#e4eaf2;padding:3px;gap:0;margin-right:auto}
-.switch button{padding:7px 16px;font-weight:500;color:#516078;border-radius:8px}
+.switch{margin-right:auto;border-radius:10px;background:var(--field);padding:3px;gap:0;flex:none}
+.switch button{padding:4px 13px;font-size:13px;font-weight:500;color:var(--muted);border-radius:8px}
 .switch button[aria-pressed=true]{background:white;box-shadow:0 1px 4px #1f3d6224;color:#175cc7}
 .stamp{margin:0 8px}
 .storage .outline,.storage .primary,.search,.storage select{height:34px;background:white;border:1px solid #d7dfea;border-radius:8px;padding:0 12px;font-size:13px}
 .storage button.primary{background:#215fc8;border:0;color:white}
 .storage button.primary:hover:not(:disabled){background:#174ba2;color:white}
-.block,.empty,.notice{background:white;border:1px solid #dfe6ef;border-radius:16px;box-shadow:0 2px 5px #1e3e6604;padding:20px 24px;margin-bottom:16px;min-width:0;overflow-wrap:anywhere}
-.hero{padding:22px 26px;background:linear-gradient(115deg,#fff 45%,#f7fbff)}
-.identity{gap:16px}
+.block,.empty,.notice{background:white;border:1px solid #dfe6ef;border-radius:12px;padding:17px 20px;margin-bottom:16px;min-width:0;overflow-wrap:anywhere}
+.hero{padding:20px;background:var(--panel)}
+.identity{gap:12px}
+.driveIcon{color:var(--accent)}
 .capacity{text-align:right;margin-left:auto;color:#53647d;font-size:13px;white-space:nowrap}
 .capacity b{font-size:27px;letter-spacing:-.8px;color:#162a44;font-weight:650}
 .capacity small{margin-top:0}
-.meter{height:18px;display:flex;background:#e9eef5;border-radius:6px;overflow:hidden;margin:20px 0 13px}
+.meter{height:12px;display:flex;background:#e9eef5;border-radius:6px;overflow:hidden;margin:20px 0 13px}
 .legend{gap:8px 22px;color:#52657c;font-size:12px;flex-wrap:wrap}
 .legend i{width:9px;height:9px;border-radius:3px}
 .columns{display:grid;grid-template-columns:1fr 1.1fr;gap:16px}
@@ -449,4 +443,7 @@ watch(source,()=>{dialog.value?.close();confirmDialog.value?.close();scan()},{im
 .storage dialog .line{font-family:Consolas,monospace}
 @media(max-width:1040px){.columns{grid-template-columns:1fr;gap:0}.storage .block{padding:16px}.storage .tip{min-height:60px}.stamp{display:none}}
 @media(max-width:650px){.identity{flex-wrap:wrap}.capacity{margin-left:0;text-align:left}.switch button{padding:7px 8px}.legend{gap:8px}.storage .tip{gap:7px}.tip small{display:none}.tools h3{width:100%}}
+.storage .search input{padding:0;border:none;background:none;box-shadow:none;height:30px;font-size:13px}
+.storage button[data-slot].danger{color:var(--danger)}
+.storage>.tools{gap:14px}
 </style>

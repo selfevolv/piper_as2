@@ -1,4 +1,5 @@
 <script setup>
+import Button from '../../shared/ui/Button.vue'
 import {computed,onMounted,ref,shallowRef} from 'vue'
 import {sensorRequest} from '../../app/workspace.js'
 import {darkView} from '../../shared/renderers/viewTheme.js'
@@ -61,8 +62,8 @@ async function apply(){
         </div>
         <template v-if="grid">
           <div class="row">
-            <button type="button" :disabled="saving||suggestion==null" @click="degrees=suggestion">{{suggestion==null?'未找到主方向':'自动 '+suggestion+'°'}}</button>
-            <button type="button" :disabled="saving" @click="degrees=0">原始方向</button>
+            <Button variant="outline" size="sm" type="button" :disabled="saving||suggestion==null" @click="degrees=suggestion">{{suggestion==null?'未找到主方向':'自动 '+suggestion+'°'}}</Button>
+            <Button variant="outline" size="sm" type="button" :disabled="saving" @click="degrees=0">原始方向</Button>
             <label>逆时针 <input v-model.number="degrees" type="number" min="-180" max="180" step="any" required :disabled="saving"> °</label>
           </div>
           <input v-model.number="degrees" aria-label="微调地图角度" type="range" min="-180" max="180" step="0.1" :disabled="saving">
@@ -70,8 +71,8 @@ async function apply(){
         </template>
         <span v-if="error" role="alert">{{error}}</span>
         <div class="actions">
-          <button type="button" :disabled="saving" @click="emit('close')">取消</button>
-          <button class="primary" :disabled="saving||!grid||!valid||(copyName&&(!name.trim()||!degrees))">{{copyName?(saving?'正在另存…':'另存为新地图'):'应用角度'}}</button>
+          <Button variant="outline" size="sm" type="button" :disabled="saving" @click="emit('close')">取消</Button>
+          <Button type="submit" size="sm" class="primary" :disabled="saving||!grid||!valid||(copyName&&(!name.trim()||!degrees))">{{copyName?(saving?'正在另存…':'另存为新地图'):'应用角度'}}</Button>
         </div>
       </form>
     </dialog>

@@ -55,9 +55,10 @@ const matches = value => value===true?'一致':value===false?'不同':'未确认
 .line b,.line span{display:inline-flex;align-items:center;gap:7px}
 .line b{font-size:14px;font-weight:550}
 .meta,small{color:var(--muted);font-size:12px}
+.ok,.pending,.warn{border-radius:6px;padding:2px 7px;background:color-mix(in srgb,currentColor 9%,transparent);font-size:12px}
 .ok{color:var(--positive)}
 .pending{color:var(--amber)}
 .warn{color:var(--danger)}
 p,details{margin:6px 0}
-pre{max-height:260px;overflow:auto;white-space:pre-wrap}
+pre{padding:12px;background:var(--surface);color:var(--ink);border-radius:8px;max-height:260px;overflow:auto;white-space:pre-wrap}
 </style>

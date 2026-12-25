@@ -1,3 +1,4 @@
+import '../shared/ui/ui.css'
 import '../shared/styles/foundation.css'
 import {createApp} from 'vue'
 import {workspaceRoute} from './workspaceRoutes.js'
@@ -23,6 +24,7 @@ async function start() {
     const data = () => import('../data/library/Data.vue')
     const routes = config.entry === 'sensors' ? [{path:'/', name:'data', component:data}] : [
       {path:'/', name:'overview', component:() => import('./Overview.vue')},
+      {path:'/faces', name:'faces', component:() => import('../perception/FaceEnrollment.vue')},
       {path:'/orin', name:'orin', component:() => import('../communication/OrinStatus.vue')},
       {path:'/diagnostics', name:'diagnostics', component:() => import('../communication/ConnectionDiagnostics.vue')},
       {path:'/real', name:'driving', component:() => import('../control/drive/Drive.vue')},

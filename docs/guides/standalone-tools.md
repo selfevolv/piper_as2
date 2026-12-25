@@ -1,8 +1,21 @@
 # AS2 独立工具
 
+## Orin 开机校时
+
+这台 Orin 的 Tegra 时钟断电后从零计时，电源管理芯片的 `nvvrs-pseq-rtc` 保留 UTC 时间。先在 Orin 上用 `cat /sys/class/rtc/rtc*/name` 核对驱动，对相应设备执行 `date -u -d "@$(cat /sys/class/rtc/rtc0/since_epoch)"` 核对日期。设备编号可能不同。
+
+将 [as2-rtc.service](../../onboard/deployment/common/as2-rtc.service) 复制到 Orin，执行以下命令。下次开机在系统初始化完成前按驱动名读取硬件时间，仅向前校时，保留 NTP。不要在导航、录包或建图期间手动启动该服务。
+
+```bash
+sudo install -m 0644 as2-rtc.service /etc/systemd/system/
+sudo systemctl enable as2-rtc.service
+```
+
+重启后用 `journalctl -b -u as2-rtc.service` 和 `date -Is` 核对。用 `sudo systemctl disable as2-rtc.service` 取消后续开机校时。若断电后电源管理时钟也丢失日期，需要检查 RTC 供电或接入可用的网络时间源。
+
 ## 机载诊断、地图与日志
 
-在 Orin 上安装导航和域桥后，把 `onboard/` 下的 `inspect_nav.py`、`as2-inspect.service`、`install-inspect.sh` 放在同一目录，以运行导航的用户执行 `bash install-inspect.sh`。安装器只重启查询服务。可用 `systemctl --user disable --now as2-inspect` 停用。
+在 Orin 上安装导航和域桥后，把 `onboard/navigation/mission/` 下的 `inspect_nav.py`、`as2-inspect.service`、`install-inspect.sh` 放在同一目录，以运行导航的用户执行 `bash install-inspect.sh`。安装器只重启查询服务。可用 `systemctl --user disable --now as2-inspect` 停用。日志来源按所选地图目录中的实际文件列出。
 
 工作台通过局域网连接 AS2，在「真机巡检」中展开「机载诊断、地图与日志」。刷新可查看机载时间、负载、内存、磁盘和地图文件清单。选中同 ID 的本地地图会清空未提交的巡检点，实际加载仍需单独操作。日志按地图和模块读取，最多显示最近 12 行、1200 字符，可能包含上次运行的记录。
 
@@ -10,10 +23,10 @@
 
 ## AS2 WebRTC 客户端扩展
 
-[扩展包](../../backend/communication/webrtc/) 继承 `unitree-webrtc-sdk==1.3.1`。从仓库根目录运行脚本可按下面的写法复用现有连接。在 `backend/` 内运行脚本时改用 `from communication.webrtc.sdk import ...`。不会改写虚拟环境或替换第三方模块。
+[扩展包](../../workstation/communication/webrtc/) 继承 `unitree-webrtc-sdk==1.3.1`。从仓库根目录运行脚本可按下面的写法复用现有连接。在 `workstation/` 内运行脚本时改用 `from communication.webrtc.sdk import ...`。不会改写虚拟环境或替换第三方模块。
 
 ```python
-from backend.communication.webrtc.sdk import SportClient, AsyncSportClient, AudioClient, AsyncAudioClient
+from workstation.communication.webrtc.sdk import SportClient, AsyncSportClient, AudioClient, AsyncAudioClient
 
 def read_state(connection):
     sport = SportClient(connection=connection)
@@ -45,7 +58,7 @@ async def read_state_async(connection):
 
 ```python
 # 仅独立音频工具使用此扩展。工作台由浏览器发送音频。
-from backend.communication.audio.audio_client import AudioClient, AsyncAudioClient
+from workstation.communication.audio.audio_client import AudioClient, AsyncAudioClient
 audio = AudioClient(connection=connection)
 audio.Init()
 code = audio.PlayStream("assistant", "reply-1", pcm_chunk)
@@ -60,9 +73,9 @@ code = audio.PlayStream("assistant", "reply-1", pcm_chunk)
 
 统一平台启动时不需要手动运行以下工具。
 
-- `script/data/segment-as2-bag.py` 拆分和校验录包，`script/data/check-as2-bag.py` 检查完整性和传感器时序。
-- `script/data/export-demo.py` 将已有仿真轨迹导出为训练数据，`script/mapping/export-map-viewer.py` 将地图和轨迹打包为本地查看器。
-- `script/simulation/models/build-as2-twin.py` 从模型源文件重新生成三维资源。仓库已包含显示所需的资源。
+- `scripts/data/segment-as2-bag.py` 拆分和校验录包，`scripts/data/check-as2-bag.py` 检查完整性和传感器时序。
+- `scripts/data/export-demo.py` 将已有仿真轨迹导出为训练数据，`scripts/mapping/export-map-viewer.py` 将地图和轨迹打包为本地查看器。
+- `scripts/simulation/models/build-as2-twin.py` 从模型源文件重新生成三维资源。仓库已包含显示所需的资源。
 
 ## macOS 独立点云页
 
@@ -71,12 +84,12 @@ code = audio.PlayStream("assistant", "reply-1", pcm_chunk)
 准备 uv、CMake、Git 和 C 编译工具链。连接有线网络后，在仓库根目录运行以下命令，先确认到设备的路由确实经过有线网口。若设备地址不同，请替换示例地址。
 
 ```bash
-./script/setup/setup-pointcloud.sh
+./scripts/setup/setup-pointcloud.sh
 iface=$(route -n get 192.168.123.18 | awk '/interface:/{print $2}')
-UV_CACHE_DIR="$PWD/.cache/uv" uv run --project requirements/python --locked --no-sync python script/launch/as2-pointcloud.py --interface "$iface" --list-topics
-UV_CACHE_DIR="$PWD/.cache/uv" uv run --project requirements/python --locked --no-sync python script/launch/as2-pointcloud.py --interface "$iface"
+UV_CACHE_DIR="$PWD/.cache/uv" uv run --project dependencies/python --locked --no-sync python scripts/launch/as2-pointcloud.py --interface "$iface" --list-topics
+UV_CACHE_DIR="$PWD/.cache/uv" uv run --project dependencies/python --locked --no-sync python scripts/launch/as2-pointcloud.py --interface "$iface"
 ```
 
-打开[本地点云页](http://127.0.0.1:8765/pointcloud)。默认话题为 `rt/utlidar/cloud_livox_mid360`，可用 `--topic` 和 `--domain` 调整。若发现不到雷达，在机载端运行 `script/communication/inspect-as2-ros.sh`，从 `lidar_driver` 的发现记录中读取当前单播地址，通过 `--peer IP:端口` 指定。设备重启后端口可能变化。
+打开[本地点云页](http://127.0.0.1:8765/pointcloud)。默认话题为 `rt/utlidar/cloud_livox_mid360`，可用 `--topic` 和 `--domain` 调整。若发现不到雷达，在机载端运行 `scripts/communication/inspect-as2-ros.sh`，从 `lidar_driver` 的发现记录中读取当前单播地址，通过 `--peer IP:端口` 指定。设备重启后端口可能变化。
 
-点云可独立使用。动作控制和前置相机另需通过 SSH 将本机回环端口 8766、8767 分别转发到机载同名端口。在机载 SDK 的 Python 3.10 或更高版本环境中先运行 `python3 -m pip install -r requirements/python/http.txt`。机载相机服务用 `python3 backend/app/standalone/server.py --camera-only --interface eth0` 启动，网口按设备实际配置选择。
+点云可独立使用。动作控制和前置相机另需通过 SSH 将本机回环端口 8766、8767 分别转发到机载同名端口。在机载 SDK 的 Python 3.10 或更高版本环境中先运行 `python3 -m pip install -r dependencies/python/http.txt`。机载相机服务用 `python3 workstation/app/standalone/server.py --camera-only --interface eth0` 启动，网口按设备实际配置选择。

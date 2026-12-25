@@ -25,7 +25,7 @@ watch(()=>interactive&&map.value?.id,async (key,_,cleanup)=>{
 },{immediate:true})
 const track=computed(()=>{
   if(item.type==='point')return [[item.x,item.y]]
-  if(item.type==='route')return item.stops.map(s=>items.find(p=>p.id===s.pointId)).filter(Boolean).map(p=>[p.x,p.y])
+  if(item.type==='route')return item.stops.map(s=>s.temporary??items.find(p=>p.id===s.pointId)).filter(Boolean).map(p=>[p.x,p.y])
   return result.value?.track||item.track||[]
 })
 watch(visible,async on=>{

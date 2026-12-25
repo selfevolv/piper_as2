@@ -1,10 +1,23 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {readLocalMap as read} from '../../frontend/mapping/viewer/localMap.js'
-import {previewFrame} from '../../frontend/perception/cloud/pcd.js'
+import {mapCloud,previewFrame} from '../../frontend/perception/cloud/pcd.js'
 import {gridTransform,gridTrack,drawTrack,trackOccupancy} from '../../frontend/mapping/viewer/surface.js'
+import {structureContours} from '../../frontend/navigation/map/structure.js'
 import {voxelLayer} from '../../frontend/shared/renderers/voxelLayer.js'
 import {mapLayer,trajectory} from '../../frontend/shared/renderers/scene.js'
+
+test('a published static map never silently switches to the unfiltered cloud',async t=>{
+  const calls=[]
+  t.mock.method(globalThis,'fetch',async url=>{
+    calls.push(url)
+    return new Response(new Float32Array([1,2,3]))
+  })
+  assert.deepEqual(await mapCloud('room',1),new Float32Array([1,2,3]))
+  await assert.rejects(mapCloud('room',2),/不完整/)
+  await mapCloud('final')
+  assert.deepEqual(calls,['./maps/static?id=room','./maps/static?id=room','./maps/cloud?id=final'])
+})
 
 test('Orin PCL 1.10 voxel I-frame decodes independently on both sides of the origin',()=>{
   // Three occupied voxels encoded on the AS2. Expand the cumulative frequency table.
@@ -34,10 +47,10 @@ test('Orin PCL 1.10 voxel I-frame decodes independently on both sides of the ori
   assert.equal(previewFrame('A'.repeat(16)).step,0)
 })
 
-test('occupied cells fill one box each at the current resolution, raw XYZ stays points',()=>{
-  const objects=[],scene={add:o=>objects.push(o)}
-  const layer=mapLayer({scene,renderer:{}},2,c=>c.set(0xffffff))
-  const cells=objects.find(o=>o.isMesh),points=objects.find(o=>o.isPoints)
+test('measured cells retain resolution and raw XYZ shares the simulation grid',()=>{
+  const layer=mapLayer({})
+  const objects=layer.scene.children
+  const cells=objects.find(o=>o.isMesh)
   const g=cells.geometry,u=cells.material.uniforms
   g.computeBoundingBox()
   assert.deepEqual(g.boundingBox.min.toArray(),[-.5,-.5,-.5])
@@ -47,7 +60,7 @@ test('occupied cells fill one box each at the current resolution, raw XYZ stays 
   for(const [step,x] of [[.06,[-1,0,4]],[.48,[0]],[.12,[-3,-1,0,1]]]){
     const xyz=Float32Array.from(x.flatMap(i=>[i+.5,.5,.5]),v=>v*step)
     layer.paint(xyz,step)
-    assert.ok(cells.visible&&!points.visible)
+    assert.ok(cells.visible)
     assert.equal(g.instanceCount,x.length)
     buffer ??= g.attributes.cellCenter.array
     assert.equal(g.attributes.cellCenter.array,buffer)
@@ -58,12 +71,19 @@ test('occupied cells fill one box each at the current resolution, raw XYZ stays 
   }
   layer.cut(null)
   assert.equal(u.ceiling.value,Infinity)
-  layer.paint(new Float32Array(6))
-  assert.ok(!cells.visible&&points.visible)
-  assert.equal(g.instanceCount,0)
-  assert.equal(points.geometry.drawRange.count,2)
+  const xyz=new Float32Array([0,0,0,.01,.02,.03,-.01,0,0])
+  const rgb=new Float32Array([1,0,0,0,0,1,0,1,0])
+  layer.paint(xyz,0,rgb)
+  assert.ok(cells.visible&&u.useRGB.value)
+  assert.equal(u.cellSize.value,.065)
+  assert.equal(g.instanceCount,2)
+  assert.deepEqual(g.attributes.cellCenter.array.subarray(0,6),
+    new Float32Array([.0325,.0325,.0325,-.0325,.0325,.0325]))
+  assert.deepEqual(g.attributes.cellRGB.array.subarray(0,6),new Float32Array([1,0,0,0,1,0]))
+  layer.paint(xyz,.06)
+  assert.equal(u.useRGB.value,false)
   layer.paint()
-  assert.ok(!points.visible&&!cells.visible)
+  assert.ok(!cells.visible)
 })
 
 test('voxel uploads include pending scans and rebuild after growth or reset',()=>{
@@ -182,4 +202,42 @@ test('trajectory occupancy uses map yaw, excludes outside points and counts repe
   grid.track=[[1.75,3.75],[1.75,3.75],[1.25,3.25],[1.75,3.25],[2.25,3.25]]
   assert.deepEqual(trackOccupancy(grid),{occupied:2,inside:4})
   assert.equal(trackOccupancy({...grid,pixels:[]}),null)
+})
+
+test('structure lines respect rotated grid coordinates and an observed doorway',()=>{
+  const grid={width:64,height:12,resolution:.05,origin:[2,-4],yaw:Math.PI/3,pixels:new Uint8Array(64*12).fill(254)}
+  const {toMap}=gridTransform(grid)
+  const xyz=[]
+  for(let x=0;x<64;x++){
+    if(x<24||x>=40)grid.pixels[2*64+x]=0
+    const xy=toMap(x+.5,9.5)
+    for(let h=0;h<12;h++)xyz.push(...xy,h*.2+.05)
+  }
+  const {lines}=structureContours(grid,xyz)
+  assert.ok(lines.some(([x,,u])=>Math.max(x,u)<24))
+  assert.ok(lines.some(([x,,u])=>Math.min(x,u)>=40))
+  for(const [x,y,u,v] of lines){
+    assert.ok(Math.abs(y-9.5)<1 && Math.abs(v-9.5)<1)
+    assert.ok(Math.max(x,u)<24||Math.min(x,u)>=40)
+  }
+})
+
+test('separate raised surfaces survive a dense ceiling without covering the aisle',()=>{
+  const width=54,height=32
+  const grid={width,height,resolution:.05,origin:[-1,2],yaw:.38,pixels:new Uint8Array(width*height).fill(254)}
+  const {toMap}=gridTransform(grid),xyz=[]
+  for(let y=0;y<height;y++)for(let x=0;x<width;x++){
+    const xy=toMap(x+.5,y+.5)
+    xyz.push(...xy,.025,...xy,2.725,...xy,2.775)
+    if(y<6||y>=26||x<6||x>=48||(x>=22&&x<32))continue
+    grid.pixels[(height-1-y)*width+x]=0
+    xyz.push(...xy,x<22?.775:.475)
+  }
+  const before=grid.pixels.slice()
+  const {objects}=structureContours(grid,xyz)
+  assert.equal(objects.length,2)
+  const [left,right]=objects.sort((a,b)=>a.x-b.x)
+  assert.ok(left.x+left.w/2<=22&&right.x-right.w/2>=32)
+  assert.ok(Math.abs(left.elevation-.75)<1e-6&&Math.abs(right.elevation-.45)<1e-6)
+  assert.deepEqual(grid.pixels,before)
 })

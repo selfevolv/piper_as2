@@ -3,7 +3,7 @@ import json
 from pathlib import Path
 
 if __package__:
-    from script.data import as2_storage_remote as agent, storage_wire as wire
+    from scripts.data import as2_storage_remote as agent, storage_wire as wire
 else:
     import as2_storage_remote as agent
     import storage_wire as wire

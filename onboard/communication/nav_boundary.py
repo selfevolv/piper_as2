@@ -73,12 +73,20 @@ def vendor(node,send):
     from nav_diagnostics import publication_observer
     observe = publication_observer()
     pub = node.create_publisher(Request,'/api/sport/request',1)
+    pending_stop = None
     def reply(msg):
-        if msg.header.identity.api_id==1003:
-            send(msg.header.status.code)
+        nonlocal pending_stop
+        identity = msg.header.identity
+        if identity.api_id == 1003 and pending_stop and identity.id == pending_stop[0]:
+            send([pending_stop[1], msg.header.status.code])
+            pending_stop = None
     node.create_subscription(Response,'/api/sport/response',reply,1)
     def publish(args):
-        pub.publish(request(Request,*args))
+        nonlocal pending_stop
+        message = request(Request, *args[:4])
+        if args[0] == 1003:
+            pending_stop = message.header.identity.id, args[4]
+        pub.publish(message)
         if observe and args[0] == 1008:
             observe(args[1])
     return publish

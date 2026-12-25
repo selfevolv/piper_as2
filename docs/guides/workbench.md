@@ -12,9 +12,18 @@
 - [WebRTC 只读诊断](http://127.0.0.1:8765/diagnostics)提供地址检测、姿态查询和前置相机快照。诊断与真机控制不能同时连接，切换前先断开。原 8770 诊断服务已移除。
 - [仿真操作](http://127.0.0.1:8765/simulation)选择室内实验场或矿井，启动后可启用手动控制。三维视角可选择跟随、俯视或第一人称。[仿真采集](http://127.0.0.1:8765/simulation#capture)可记录激光与位姿，完整录制还包括栅格更新。物理实验和[点云示例](http://127.0.0.1:8765/pointcloud)保留为工具。
 - [自主导航 · 真机](http://127.0.0.1:8765/real#patrol)可选地图、点选站点、调整顺序和朝向。打开地图或路线只载入编辑器。加载地图并定位、开始、暂停、继续、停止和返航均需明确操作。路径来自机载 Nav2，重规划后替换显示。位姿、站点进度和任务状态来自机载回报，未收到时不推算。
+- 巡检「全局点云」的内部视角跟随机载雷达三维位置和机身航向。拖动环视，滚轮缩放，重置回到机身正前方。定位中断时视点留在最后一次有效位置，恢复后继续跟随。切回外部视角可编辑巡检点。
 - 巡检点和路线可在导航中命名、保存、复用和排序，或在[数据 → 巡检资源](http://127.0.0.1:8765/sensors/?replay=latest#patrol/routes)中按地图管理、回看结果和轨迹。存档路线至少需要 2 站，支持 1–8 圈。保存路线会为未命名的站点建档。修改已引用点会影响引用它的路线。存档跟随本地数据目录中的 catalog.db。
 - 旧版预演的记录可在数据管理中回看。旧路线中的停留和快照动作保留在存档中，机载巡检只提交站点和朝向。独立栅格可用于查看和选点，机载点云定位还需要同坐标系的定位 PCD。
 - [室内实验场](http://127.0.0.1:8765/simulation#nav)使用 ROS 2、MuJoCo 和 Nav2，场景与现场栅格独立。详见[仿真导航](../simulation/simulation-navigation.md)。
+
+## 人脸录入
+
+在[人脸录入](http://127.0.0.1:8765/faces)页点击「新增人员」，可直接使用电脑摄像头和本机语音。要使用 AS2，请先连接设备，再在弹窗内选择「AS2 前置相机」。此时视频和机身扬声器共用当前标签的 WebRTC 连接，无需机载 SSH 或运动控制权。点击「试听」检查语音，入队回执仅表示设备已接收。切换设备后需重新打开相机。
+
+征得本人同意后输入姓名，确认只有本人入镜再开始采集。正对镜头，按本人方向向左、再向右轻转头。系统根据鼻尖相对眼睛和嘴角的位置估计方向，从正脸开始累计单人样本，完成后自动进入验证。无人或多人入镜时暂停采样，途中换人请清空重录。侧转难以检出时可手动结束采集。结束采集后模板冻结，可换角度、退回自然站姿，观察后续画面与模板的余弦相似度及波动。该结果不能衡量对其他人的误认率。确认保存后，当前 Windows 用户的 DPAPI 加密记录写入 `~/.config/as2/faces/`，包含姓名、模板、模型名和验证摘要，可在人员列表删除。预览视频不落盘，未确认的模板随会话释放。该页面不启动后台身份识别。
+
+工作台电脑使用 ONNX Runtime 在本机分析摄像头视频帧。安装 `dependencies/python/webrtc.txt`，将可信的 buffalo_l 模型 `det_10g.onnx`、`w600k_r50.onnx` 放在 `~/.insightface/models/buffalo_l/`。模型不随仓库分发，使用前核对 [InsightFace 预训练模型授权](https://github.com/deepinsight/insightface#license)。
 
 ## 采集建图与数据
 
@@ -32,7 +41,7 @@
 
 单击预览，双击查看，Esc 逐层返回。Ctrl 或 Shift 多选，F2 重命名，Delete 移入回收站。参考地图只读。地图查看支持测量，回放不会控制设备。
 
-- 在「数据与存储」选择新的空目录。默认写入项目下的 `as2-data`，已有 `sensor-recordings`、`sensor-maps` 和以前的存储目录继续原地读取。切换目录不会搬迁数据。回收站仍占用磁盘，永久删除需要单独确认。
+- 在「数据与存储」选择新的空目录。默认写入项目下的 `data`，已有 `sensor-recordings`、`sensor-maps` 和以前的存储目录继续原地读取。切换目录不会搬迁数据。回收站仍占用磁盘，永久删除需要单独确认。
 - 支持导入 ROS 2 SQLite 录包（含多分片）、独立 PCD 或 PLY 点云、PGM 或 PNG 配 YAML 地图，以及本站导出的仿真记录。点云可以单独预览，原件导出保留强度、法向量等字段。每个导入包放一项资源。多选文件可合并导出 ZIP，巡检资源和摘要按类型导出 JSON。任务面板显示进度，清理缓存后需要重新导出才能下载。
 - 采集按空间分片，每片原始消息最多约 1 GiB，保留至少 1 GiB 空间。回放首次建立时间索引，长录包按时间窗口读取，点云按帧请求。详情见[交互与验收约定](data-center.md)。
 
@@ -50,11 +59,21 @@
 - 在建图结果中填写名称并点「保存地图」。看到「已保存」后仍停留在当前页。稍后从「自主导航」选图，或从「数据」查看和复用。旧地图链接继续可用。
 - [地图查看](http://127.0.0.1:8765/sensors/?replay=latest#map)可切换二维栅格和三维点云。导出地图 ZIP 时保留栅格、点云、轨迹和任务信息等已有文件。
 
+### 建图与巡检的三维视图
+
+在「采集建图」开启「实时建图」后，可在开始前选择「实时清理动态点」。默认开启，预览使用 DUFOMap 和 SOR 更新历史点云。关闭时仅累积 FAST-LIO2 配准结果，最终精修不受影响。旧版机载服务不显示这项设置。标准机载任务同步后默认显示建图结果，使用 RTAB-Map 优化、DUFOMap 动态去除和 SOR 清理后导出的 PCD。带独立静态点云的历史地图优先读取校验后的 `static.xyz`，校验失败时显示错误。外部导入地图沿用其自带点云，清理情况取决于来源。
+
+在「自主导航」选择带点云的真机地图后，可从「视图」菜单分别显示「全局规划」（2D）和「全局点云」（3D）。点击窗格标题切换视图，拖动标题交换位置，双击标题放大或恢复。两个地图共用「添加点位」开关。开启后点击放置点位，拖动指定朝向，多点巡检时可连续添加。关闭开关或按 Esc 退出添加。三维选点投影到地图的 z=0 平面。站点、机载定位和全局路径共用地图坐标。切换视图不会向机器人下发任务。
+
+「增强」使用 [Potree](https://github.com/potree/potree/tree/b58a590ed6f1d2d19378f381149539b57f88416f) 的圆形点、加权混合和 EDL 深度着色实现，已适配 Three.js 和原生点云。点大小根据估计的点间距和投影尺度变化。支持浮点颜色缓冲时对点云进行加权混合。实时体素保留原尺寸，仅应用深度增强。可关闭增强、显示全部或拖动高度剖切条检查细节。显示设置不修改三维原件、定位点云或导航栅格。
+
 ## AS2 机载建图
 
-工作台统一入口为 [感知采集](http://127.0.0.1:8765/sensors/)。统一启动时，原有 8780 页面书签自动转到工作台，并保留录包和地图链接。单独运行 `script/launch/start-as2-sensors.ps1` 时仍可在 8780 独立访问本地数据中心和地图查看器，导航入口指向主工作台。地图和点云浏览使用 Three.js。仅电脑端离线点云配准和体素降采样需要 PCL。完成 DDS 环境安装后运行 `python script/setup/setup-pcl.py`。Windows x64 需要 Visual Studio 2022 C++ 工具和支持 AVX 的处理器，Linux 需要 libpcl-dev、C++17 编译器和 pkg-config。
+工作台统一入口为 [感知采集](http://127.0.0.1:8765/sensors/)。统一启动时，原有 8780 页面书签自动转到工作台，并保留录包和地图链接。单独运行 `scripts/launch/start-as2-sensors.ps1` 时仍可在 8780 独立访问本地数据中心和地图查看器，导航入口指向主工作台。地图和点云浏览使用 Three.js。仅电脑端离线点云配准和体素降采样需要 PCL。完成 DDS 环境安装后运行 `python scripts/setup/setup-pcl.py`。Windows x64 需要 Visual Studio 2022 C++ 工具和支持 AVX 的处理器，Linux 需要 libpcl-dev、C++17 编译器和 pkg-config。
 
-标准新建地图由 FAST-LIO2 配准点云和 IMU，RTAB-Map 优化平面关键帧和轨迹。停止采集后，用优化后的各帧雷达原点做 DUFOMap 动态去除（5 cm，d_p=1），再对 5 cm 格心做 SOR（20 邻居，2.5 倍标准差）。实时预览只显示 FAST-LIO2，最终结果以任务返回的算法和清理状态为准。
+标准新建地图由 FAST-LIO2 配准点云和 IMU，RTAB-Map 优化平面关键帧和轨迹。停止采集后，用优化后的各帧雷达原点做 DUFOMap 动态去除（5 cm，d_p=1），再对 5 cm 格心做 SOR（20 邻居，2.5 倍标准差）。实时预览使用 FAST-LIO2 位姿，最终结果以任务返回的算法和清理状态为准。
+
+实时清理和最终三维点云清理沿用禾赛 FAST-LIO 的 JT128 盲区配置。每帧按到当帧雷达原点的三维距离排除小于 0.5 m 的回波，避免近场回波遮挡 DUFOMap 的自由空间射线。仅在半米内观测到的细节可能缺失。该处理不改变原始录包、FAST-LIO2 里程计输入或 RTAB-Map 二维栅格。
 
 安装前在 Orin 准备 CMake、C++17、RTAB-Map 0.23 开发包、OpenCV、PCL、系统 Python 的 NumPy 和 SciPy，以及已标定的 `~/as2_platform/config/navigation-frames.json`。清理程序使用独立环境。以下命令中的 `DUFOMAP_WHEEL` 指向预先构建的 ARM64 Python 3.11 版 dufomap 1.1.1 wheel。不可复制仿真的 x86 包。
 
@@ -67,12 +86,12 @@ python3.11 -m venv ~/as2_platform/static-map
 
 Orin 需已配置 FAST-LIO、JT128、ROS 2 Foxy、rosbag2 SQLite 插件和 CycloneDDS。机载服务由系统级 systemd 以普通用户 unitree 运行。以下命令仅在已授权的设备部署窗口使用，先核实设备空闲和 SSH 主机密钥。
 
-Windows 上运行 `python script/deployment/orin_sudo.py` 可设置或更新 Orin 的 sudo 密码。脚本用当前 Windows 账户的 DPAPI 加密后写入本机 `.env`，仅 `prepare-slam` 和 `install-slam` 自动读取。未配置时按 SSH 终端提示输入。不要分享 `.env`，同一账户下运行的程序也能解密。
+Windows 上运行 `python scripts/deployment/orin_sudo.py` 可设置或更新 Orin 的 sudo 密码。脚本用当前 Windows 账户的 DPAPI 加密后写入本机 `.env`，仅 `prepare-slam` 和 `install-slam` 自动读取。未配置时按 SSH 终端提示输入。不要分享 `.env`，同一账户下运行的程序也能解密。
 
-1. 首次运行 `python script/deployment/deploy-as2.py prepare-slam`，给 Orin 的 eth0 创建独立静态配置 `as2-internal`，地址为 `192.168.123.18/24`，不设置默认网关和 DNS。旧 DHCP 配置会保留并关闭自动连接。仅在机内专用链路使用此配置，切换时 SSH 可能短暂断开。若仅原 DHCP 地址可达且电脑直连口有 `192.168.3.99/24`，改用 `prepare-slam --via-dhcp`，仍校验原主机密钥。未持有目标地址时用 Orin 的 arping 或 BusyBox arping 做冲突检测。
+1. 首次运行 `python scripts/deployment/deploy-as2.py prepare-slam`，给 Orin 的 eth0 创建独立静态配置 `as2-internal`，地址为 `192.168.123.18/24`，不设置默认网关和 DNS。旧 DHCP 配置会保留并关闭自动连接。仅在机内专用链路使用此配置，切换时 SSH 可能短暂断开。若仅原 DHCP 地址可达且电脑直连口有 `192.168.3.99/24`，改用 `prepare-slam --via-dhcp`，仍校验原主机密钥。未持有目标地址时用 Orin 的 arping 或 BusyBox arping 做冲突检测。
 2. 现用 Orin 已移除 Docker 部署。若其他设备上仍有旧容器部署标记，或用户服务 `as2-slam`、`as2-bridge`、`as2-task-link` 仍在运行或启用，安装器会拒绝切换。先核实归属、任务状态和原始数据位置，再退役旧部署。
-3. 确认直连口能访问机载电脑后执行 `python script/deployment/deploy-as2.py install-slam`。安装器核验文件、依赖和独占锁，更新 `onboard-current`，启用 `as2-onboard.service`。更新失败时仅尝试恢复上一版原生服务。独立采集工具由 `python script/deployment/deploy-as2.py install` 更新，使用另一条 `current` 链接。
-4. 使用 `python script/deployment/deploy-as2.py verify-slam` 检查固定地址、服务开机启用、实际进程和看门狗。安装时先检查三次运行状态，随后 40 秒内五次核验进程及心跳。另行验证开机恢复、传感器输入、录包和地图同步。仅服务存活无法证明数据有效。
+3. 确认直连口能访问机载电脑后执行 `python scripts/deployment/deploy-as2.py install-slam`。安装器核验文件、依赖和独占锁，更新 `onboard-current`，启用 `as2-onboard.service`。更新失败时仅尝试恢复上一版原生服务。独立采集工具由 `python scripts/deployment/deploy-as2.py install` 更新，使用另一条 `current` 链接。
+4. 使用 `python scripts/deployment/deploy-as2.py verify-slam` 检查固定地址、服务开机启用、实际进程和看门狗。安装时先检查三次运行状态，随后 40 秒内五次核验进程及心跳。另行验证开机恢复、传感器输入、录包和地图同步。仅服务存活无法证明数据有效。
 
 在工作台、真机控制或[感知采集](http://127.0.0.1:8765/sensors/)顶部点击「连接 AS2」。同一标签页内通过侧栏切换时共用设备连接，运动控制与实时采集共用授权。机载采集复用当前 WebRTC 连接。工作台根据 Orin 返回的任务状态判断是否就绪，无需浏览器提供本机网卡地址。等 Orin 就绪后点击「开始建图」或「开始采集」。确认周围安全并启用移动控制后，用 W/S 前后、Q/E 横移、A/D 转向，松键或按空格停止移动。点击「结束建图」或「结束采集」结束录制，点击「结束控制」可单独释放运动权限。
 
@@ -84,27 +103,42 @@ Windows 上运行 `python script/deployment/orin_sudo.py` 可设置或更新 Ori
 
 局域网模式下留空时使用本机 `.env` 的地址和密钥。主站在控制会话有效时向 8780 打开本机 WebSocket，接收独立页面的建图请求。断线或会话变更后不重放请求。
 
-每次任务保留原始 `fastlio-original.pcd`、原始轨迹、RTAB-Map 数据库和清理日志。工作台分块同步并校验清理后的二进制 XYZ 点云 `fastlio.pcd` 和校正后的 `poses.json`。清理失败时任务报错，不发布未清理的替代品。离线工具 `script/mapping/assemble.py` 使用完整的 `fastlio.pcd` 和 `poses.json` 导出 PLY 和轨迹，不再读取旧的分帧 NPY 或支持事后按时间截断地图。
+每次任务保留原始 `fastlio-original.pcd`、原始轨迹、RTAB-Map 数据库和清理日志。工作台分块同步并校验清理后的二进制 XYZ 点云 `fastlio.pcd` 和校正后的 `poses.json`。清理失败时任务报错，不发布未清理的替代品。离线工具 `scripts/mapping/assemble.py` 使用完整的 `fastlio.pcd` 和 `poses.json` 导出 PLY 和轨迹，不再读取旧的分帧 NPY 或支持事后按时间截断地图。
 
-浏览器持有 WebRTC 会话，控制、相机和机载采集共享连接。本机服务负责信令、控制权管理和地图保存。关闭或刷新承载连接的页面会断开会话，Orin 可继续独立采集。电脑通过 uSLAM 话题同步最新 PCD 和同次建图轨迹。SHA-256 校验通过后存入 `sensor-maps`，可从[数据中心](http://127.0.0.1:8765/sensors/?replay=latest#library)查看和下载。断线后重新连接并打开机载采集页即可查询最新结果，未完成的文件从已保存的完整分块继续。只有 PCD 时可查看原始点云。电脑也有同次校验录包和匹配轨迹时，建图使用同一条 FAST-LIO 轨迹和同一个坐标变换生成三维地图与二维栅格。地图详情显示落在占据格的轨迹采样点数，供复核地面和障碍分类。
+浏览器持有 WebRTC 会话，控制、相机和机载采集共享连接。本机服务负责信令、控制权管理和地图保存。关闭或刷新承载连接的页面会断开会话，Orin 可继续独立采集。电脑通过 uSLAM 话题同步最新 PCD 和同次建图轨迹。SHA-256 校验通过后默认存入 `data/pointclouds`（旧目录 `sensor-maps` 有点云或续传文件时继续使用该目录），可从[数据中心](http://127.0.0.1:8765/sensors/?replay=latest#library)查看和下载。断线后重新连接并打开机载采集页即可查询最新结果，未完成的文件从已保存的完整分块继续。只有 PCD 时可查看原始点云。电脑也有同次校验录包和匹配轨迹时，建图使用同一条 FAST-LIO 轨迹和同一个坐标变换生成三维地图与二维栅格。地图详情显示落在占据格的轨迹采样点数，供复核地面和障碍分类。
 
 本地回放可直接读取录制目录中的 as2-、record- 和 rosbag2_ 录包。保留 metadata.yaml 和清单列出的全部 SQLite 分片，分片无需改成与目录同名。
 
-- 电脑本地录包入库目录是 `sensor-recordings/`。启动工作台前可设置 `$env:AS2_RECORDINGS='D:\AS2\recordings'`，录制、同步和回放将读取同一目录。切换目录不会迁移旧文件。超过 64 MiB 的包按需读取点云，IMU 曲线使用抽样数据。
+- 电脑本地录包默认写入 `data/recordings/`。启动工作台前可设置 `$env:AS2_RECORDINGS='D:\AS2\recordings'`，录制、同步和回放将读取同一目录。切换目录不会迁移旧文件。超过 64 MiB 的包按需读取点云，IMU 曲线使用抽样数据。
+
+## 在新电脑配置机载 SSH
+
+Windows 工作台打开「机载管理 → 机载 SSH 设置」，断开设备时也能用。「设备连接」底部有同一入口。设置针对运行工作台的当前用户和默认 Orin（`as2-edu`），与机身连接使用的 AES 密钥分开。
+
+1. 在「有线」从 `~/.ssh` 选择个人登录密钥。列表显示有同名 `.pub` 的密钥对。没有时展开「如何准备登录密钥？」按提示创建并刷新。请管理员将个人公钥授权给机载 `unitree` 账号。私钥保留在本机。
+2. 初次配置时，另向管理员取得核验过的 Orin 主机公钥（`/etc/ssh/ssh_host_ed25519_key.pub`），粘贴完整公钥并保存。已有单独的 `Host as2-edu` 配置且能定位其 `IdentityFile ~/.ssh/文件名` 时可直接切换登录密钥。复杂配置请在 OpenSSH 文件内维护。
+3. 网线直连默认设备后，在「有线」点「检查有线连接」验证登录。每台电脑首次使用无线 SSH 时，切换到「无线」点「通过网线配对」。工作台将机载配对文件保存到当前用户的 `~/.config/as2/ssh.key`。在「有线」可核对本机配对文件，不同记录不会被覆盖。
+4. 局域网或热点连接需在本机 `.env` 配置默认设备的 `UNITREE_ROBOT_IP` 和 `UNITREE_AES_KEY`。连接 AS2 后在「无线」点「检查无线连接」仅验证能否以 `unitree` 登录。进入「机载管理」后自动查询模块版本、服务和资源状态。若机载服务尚未安装，由管理员核对设备后运行 `scripts/deployment/deploy-as2.py install-ssh`。多设备参见[配对说明](../development/development.md#多台-as2-的配对)。
 
 ## 机载存储
 
 打开「数据管理 → 机载电脑」。连接 AS2 后自动刷新，容量旁显示当前通道。工作台优先复用机载管理的无线 SSH 会话，也能通过已配对的 WebRTC 存储服务读取数据。远程会话不会自动改连本地有线设备。传输开始后固定通道，断开后刷新列表再操作。
 
-首次启用无线管理时，通过已核验 SSH 主机密钥的直连网口执行 `python script/deployment/deploy-as2.py install-storage`。Orin 需要现有 ROS 2 Foxy 和 CycloneDDS 环境、系统 Python 的 `cryptography`、可用的 systemd 用户服务。安装器校验文件，在机载端创建独立的配对密钥并经 SSH 保存到当前电脑用户的 `~/.config/as2/storage.key`。请勿共享或提交此文件。机载服务 `as2-storage.service` 独立于导航和采集，不需要重启这两项服务。
+首次启用无线管理时，通过已核验 SSH 主机密钥的直连网口执行 `python scripts/deployment/deploy-as2.py install-storage`。Orin 需要现有 ROS 2 Foxy 和 CycloneDDS 环境、系统 Python 的 `cryptography`、可用的 systemd 用户服务。安装器校验文件，在机载端创建独立的配对密钥并经 SSH 保存到当前电脑用户的 `~/.config/as2/storage.key`。请勿共享或提交此文件。机载服务 `as2-storage.service` 独立于导航和采集，不需要重启这两项服务。
 
 页面支持查看空间分布、下载录包、校验副本和确认删除所选录包。下载写入临时目录，全部文件 SHA-256 一致后才入库。删除前核对版本、采集锁和文件占用，确认结果未知时只刷新，不自动重试。
 
 ## 有线连接与地图查看
 
-- 有线连接会复用以太网上已有的 `192.168.123.0/24` 地址。运行 `.\script\communication\as2-ssh.ps1 -ResolveOnly` 可查看识别结果，默认不改网卡。仅在确认网线直连且需要临时配置时，使用 `.\script\communication\as2-ssh.ps1 -ConfigureOnly` 添加 `192.168.123.99/24`。
+用网线连接电脑和 AS2 机身的 RJ45 接口，确保电脑和机身在同一网段。打开「设备连接 → 有线连接」，工作台仅在已连接的物理以太网卡上发现设备。按列表中的 IP 选择机器狗，再点击「连接 AS2」。插拔网线后可点「重新发现」。无线局域网、设备热点和远程连接在「无线连接」下单独选择。
+
+列表依据 DDS 域 0 中的四足运动状态发布信息和宇树 WebRTC 握手响应。发现不发送密钥，不建立控制会话，不能区分所有四足型号。没有结果时请检查网卡地址、组播和工作台 DDS 环境。
+
+可在本机 `.env` 中用 `UNITREE_WIRED_IP` 绑定默认设备的有线地址。它只用于匹配本机密钥，不参与发现或自动选择。地址匹配且密钥留空时使用 `UNITREE_AES_KEY`，否则请填写对应设备的 AES 密钥。
+
+- 有线连接会复用以太网上已有的 `192.168.123.0/24` 地址。运行 `.\scripts\communication\as2-ssh.ps1 -ResolveOnly` 可查看识别结果，默认不改网卡。仅在确认网线直连且需要临时配置时，使用 `.\scripts\communication\as2-ssh.ps1 -ConfigureOnly` 添加 `192.168.123.99/24`。
 - [地图查看](http://127.0.0.1:8765/sensors/?replay=latest#map)支持二维栅格和三维点云。保存后可在[数据中心](http://127.0.0.1:8765/sensors/?replay=latest#library)按分类筛选、搜索、排序和切换缩略图或列表。回放支持逐帧检查和异常定位。
-- [独立物理实验](http://127.0.0.1:8765/simulation?mode=mujoco)支持单步、暂停和重置。模型来源为 [Unitree ROS](https://github.com/unitreerobotics/unitree_ros/tree/42af0795621533717003885bdcbe1c88266a1ce4/robots/as2_description)，保留[模型许可证](../../backend/assets/as2/LICENSE)。
+- [独立物理实验](http://127.0.0.1:8765/simulation?mode=mujoco)支持单步、暂停和重置。模型来源为 [Unitree ROS](https://github.com/unitreerobotics/unitree_ros/tree/42af0795621533717003885bdcbe1c88266a1ce4/robots/as2_description)，保留[模型许可证](../../workstation/assets/as2/LICENSE)。
 
 ## 仿真实验
 

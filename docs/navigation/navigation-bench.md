@@ -4,19 +4,19 @@
 
 ## 机载基准与评测
 
-默认使用仓库冻结配置。运行 `wsl.exe -d AS2-ROS2 --exec bash ros2_ws/bench/run-unitree.sh T01 T12` 对比单点与自由朝向巡检。Unitree 使用 CMU 障碍和地面点云，平面入口只提供 LaserScan。仿真适配地图路径、时钟、ROS 话题、传感器共址标定和执行器。FAST-LIO 保留墙钟定时器，测量时间取仿真时间。未读取现场配置，不能复现安装外参、硬件时延或实际制动距离。
+默认使用仓库冻结配置。运行 `wsl.exe -d AS2-ROS2 --exec bash simulation/bench/run-unitree.sh T01 T12` 对比单点与自由朝向巡检。Unitree 使用 CMU 障碍和地面点云，平面入口只提供 LaserScan。仿真适配地图路径、时钟、ROS 话题、传感器共址标定和执行器。FAST-LIO 保留墙钟定时器，测量时间取仿真时间。未读取现场配置，不能复现安装外参、硬件时延或实际制动距离。
 
 Nav2 成功回执决定站点推进。默认评测另查回执时的定位误差，`maxStationErrorM` 不超过 0.04 m，指定朝向时检查 `maxStationYawRad`。报告记录两条上限。该位置线独立于 Nav2 的 0.032 m 到站参数，也独立于最终真值误差 `error`。碰撞、预期拒绝和动力学评测另计。旧报告保留当时的结果。
 
 ## 复现
 
 ```powershell
-$launch = @('-d','AS2-ROS2','--exec','bash','ros2_ws/bench/run-offline.sh','--lyrical','nav-bench')
+$launch = @('-d','AS2-ROS2','--exec','bash','simulation/bench/run-offline.sh','--lyrical','nav-bench')
 wsl.exe @launch --repeat 2 T02 T04
 wsl.exe @launch --handoff T09 T10
 wsl.exe @launch T01 T02 T03 T04 T05 T06 T07 T08 T08-medium T08-narrow T11 T12 T13 T14
 wsl.exe @launch --candidates T03
-wsl.exe -d AS2-ROS2 --exec env AS2_NAV_PROFILE=experimental bash ros2_ws/bench/run-offline.sh nav-bench --scaling 3 --reason "Test inflation gradient in constrained corridor" --repeat 2 T08-narrow
+wsl.exe -d AS2-ROS2 --exec env AS2_NAV_PROFILE=experimental bash simulation/bench/run-offline.sh nav-bench --scaling 3 --reason "Test inflation gradient in constrained corridor" --repeat 2 T08-narrow
 ```
 
 每次打印批次目录。结果位于 `.cache/ros-lab/lyrical/bench/runtime/<批次名>`。批次内保存启动选项、Git 版本、依赖锁和源文件摘要、每次启动的 YAML、地图原件与指纹、预览代价图、日志、轨迹和报告。单例异常不会跳过后续用例，存在未通过项时批次退出码为 1。使用 `wsl.exe @launch --restore <批次名>` 在源码及锁摘要一致时重跑选项，输出新批次。需同时核对地图 id，切换地图后不能直接比较。当前只支持配置 C。新批次省略 `--scaling` 和 `--local-resolution` 即可使用基线参数，工作台不会读取实验覆盖。MPPI 采样和 WSL 调度仍可能有波动。
@@ -27,11 +27,11 @@ wsl.exe -d AS2-ROS2 --exec env AS2_NAV_PROFILE=experimental bash ros2_ws/bench/r
 
 ## 离线对照方案
 
-目标是判断改动影响了哪一步，以及收益是否伴随新的失败。以下为验证计划。现有 [批量程序](../../ros2_ws/bench/nav_bench.py)负责运行与逐次记录。所有判断仅用于离线评测，不改变运行时导航策略、保护区或原有通过条件。
+目标是判断改动影响了哪一步，以及收益是否伴随新的失败。以下为验证计划。现有 [批量程序](../../simulation/bench/nav_bench.py)负责运行与逐次记录。所有判断仅用于离线评测，不改变运行时导航策略、保护区或原有通过条件。
 
 ### 先核对批次完整性
 
-[报告模块](../../ros2_ws/bench/bench_report.py)在每次尝试后更新 `report.json` 和 `summary.json`。新批次先看 `planned`（计划次数）、`trials`（已有结果数）和 `complete`（次数是否相等）。`complete` 不表示全部通过。`passRate` 仍以已有结果数为分母。先从 `version.json` 读取 `options.cases` 和 `options.repeat`，按执行顺序展开，逐项核对 `report.json` 中的 `case`。重复用例保留次数。缺文件、顺序不符或缺结果须单列，不能用已完成部分代表整批。进程异常已写入报告时计为失败，保留 `failure` 和 `processCrashes`。
+[报告模块](../../simulation/bench/bench_report.py)在每次尝试后更新 `report.json` 和 `summary.json`。新批次先看 `planned`（计划次数）、`trials`（已有结果数）和 `complete`（次数是否相等）。`complete` 不表示全部通过。`passRate` 仍以已有结果数为分母。先从 `version.json` 读取 `options.cases` 和 `options.repeat`，按执行顺序展开，逐项核对 `report.json` 中的 `case`。重复用例保留次数。缺文件、顺序不符或缺结果须单列，不能用已完成部分代表整批。进程异常已写入报告时计为失败，保留 `failure` 和 `processCrashes`。
 
 例如本机历史批次 `C-fnzbi7pv` 计划 9 次，只写入 2 次且两次通过。应记为“计划 9，已记录 2，通过 2，缺 7”，其余结果未知。本机盘点的 168 个目录中，156 个用例序列与计划一致，1 个只有部分结果，1 个有版本记录但缺报告，10 个缺版本记录。目录来自不同版本，不能混算成当前导航成功率。
 

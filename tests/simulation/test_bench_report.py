@@ -4,7 +4,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
 
-from ros2_ws.bench.bench_report import assess_stations, outcome, write_batch
+from simulation.bench.bench_report import assess_stations, outcome, write_batch
 
 
 class BenchReportTests(unittest.TestCase):

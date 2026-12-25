@@ -13,7 +13,7 @@ try:
 except ImportError:
     raise unittest.SkipTest("Requires ROS 2 Lyrical")
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[2]/"ros2_ws/src/as2_localization"))
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]/"simulation/src/as2_localization"))
 from as2_localization.mission import Mission
 from as2_localization.patrol import Navigator
 from builtin_interfaces.msg import Time

@@ -22,7 +22,7 @@
 wsl -d AS2-ROS2 -- bash -c 'OPENBLAS_NUM_THREADS=1 ~/.local/share/as2-ros/lyrical/current/ros/bin/python -B tests/simulation/test_lio_registration.py -v'
 ```
 
-WSL Lyrical 五项测试通过。Windows `.venv-sim` 通过四项，缺少 OpenCV 时跳过密集光束测试。固定种子 51，覆盖非原点盲定位、有先验纠偏、错误先验、等投影不同高度、相同房间、低重叠、地板和直走廊。
+WSL Lyrical 五项测试通过。Windows `.venvs/sim` 通过四项，缺少 OpenCV 时跳过密集光束测试。固定种子 51，覆盖非原点盲定位、有先验纠偏、错误先验、等投影不同高度、相同房间、低重叠、地板和直走廊。
 
 MuJoCo 室内实验场用独立光束生成单帧参考地图，另取三个位置各 360×10 条射线。仅传入点云，参考位姿只用于生成测试观测及事后计分。以下为一次本机计时，未计入参考地图索引构建。局部耗时是盲定位结果偏移 (0.04 m, −0.02 m, 0.01 rad) 后重复十次的均值。
 

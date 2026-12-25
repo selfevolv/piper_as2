@@ -1,4 +1,5 @@
 <script setup>
+import Button from '../../shared/ui/Button.vue'
 import {onBeforeUnmount,ref,watch} from 'vue'
 
 const props=defineProps({visible:Boolean})
@@ -49,7 +50,7 @@ onBeforeUnmount(closeCamera)
    <select v-if="active&&sources.length>1" aria-label="选择外接相机" :value="preview?.srcObject?.getVideoTracks()[0]?.getSettings().deviceId" @change="openCamera($event.target.value)">
     <option v-for="(source,i) in sources" :key="source.deviceId" :value="source.deviceId">{{source.label||'相机 '+(i+1)}}</option>
    </select>
-   <button type="button" @click="active?closeCamera():openCamera()">{{active?'关闭外接相机':'开启外接相机'}}</button>
+   <Button variant="outline" size="sm" type="button" @click="active?closeCamera():openCamera()">{{active?'关闭外接相机':'开启外接相机'}}</Button>
   </div>
  </div>
 </template>

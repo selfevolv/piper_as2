@@ -1,0 +1,34 @@
+{
+  "name": "as2-workbench",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "postinstall": "node ../../scripts/setup/link-node.mjs",
+    "build": "cd ../.. && vite build --config frontend/build/vite.config.mjs && vite build --config frontend/build/vite.config.mjs --mode viewer",
+    "dev": "cd ../.. && vite --config frontend/build/vite.config.mjs",
+    "test": "cd ../.. && node --test tests/frontend/*.test.*js"
+  },
+  "dependencies": {
+    "@lucide/vue": "^1.96.0",
+    "@vueuse/core": "^15.1.0",
+    "class-variance-authority": "^0.7.1",
+    "clsx": "^2.1.1",
+    "d3-array": "^3.2.5",
+    "d3-contour": "^4.0.3",
+    "pinia": "^4.1.0",
+    "reka-ui": "^2.12.0",
+    "tailwind-merge": "^3.7.3",
+    "three": "^0.180.0",
+    "vue": "^3.5.47",
+    "vue-router": "^4.6.5"
+  },
+  "devDependencies": {
+    "@tailwindcss/vite": "^4.3.5",
+    "@vitejs/plugin-vue": "^6.1.1",
+    "happy-dom": "^21.0.4",
+    "playwright-core": "^1.66.0",
+    "tailwindcss": "^4.3.5",
+    "vite": "^8.4.3",
+    "vite-plugin-singlefile": "^2.3.4"
+  }
+}

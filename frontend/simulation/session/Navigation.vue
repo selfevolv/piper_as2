@@ -1,4 +1,7 @@
 <script setup>
+import Button from '../../shared/ui/Button.vue'
+import Switch from '../../shared/ui/Switch.vue'
+import {Layers,Ellipsis,Play} from '@lucide/vue'
 import LoadingHint from '../../shared/components/LoadingHint.vue'
 import NearbyStops from '../../navigation/patrol/NearbyStops.vue'
 import NavigationDiagnostics from '../evaluation/NavigationDiagnostics.vue'
@@ -10,6 +13,7 @@ import NavigationActions from '../../navigation/mission/NavigationActions.vue'
 import RouteOverlay from '../../navigation/map/RouteOverlay.vue'
 import MapTools from '../../navigation/map/MapTools.vue'
 import NavigationExecution from '../../navigation/mission/NavigationExecution.js'
+import {matchesExecution} from '../../navigation/mission/executionSnapshot.js'
 import {routeProgress} from '../../navigation/patrol/patrol.js'
 import {missionHistory} from '../../navigation/mission/missionHistory.js'
 import {simulationActivity} from '../../data/replay/activities.js'
@@ -32,7 +36,7 @@ import {settled} from '../../control/input/motion.js'
 import {manualSurvey,simulationControlConfig,useSimulationControl,useSimulationModes} from './useSimulationControl.js'
 import {useSticks} from '../../control/input/useSticks.js'
 import {chart} from '../../shared/renderers/map.js'
-import {arena,laserHit,sceneCatalog,sceneFor,sceneTargets} from '../scenes/scenes.js'
+import {arena,gridResolution,laserHit,sceneCatalog,sceneFor,sceneTargets} from '../scenes/scenes.js'
 
 const {standalone=false}=defineProps({standalone:Boolean})
 const route=standalone?null:useRoute()
@@ -51,7 +55,8 @@ const mapCanvas=useTemplateRef('mapCanvas')
 const sceneHost=useTemplateRef('sceneHost')
 const feedbackButton=useTemplateRef('feedbackButton')
 const selectedStation=ref(-1),markers=ref([])
-const options=shallowReactive({laserHit,markers:points=>{markers.value=points},showLocations:false,showGlobal:false,showPlan:true,showPrediction:true,showCandidates:false,showStop:false,showLocal:false,showTrail:true,showLaser:true,showTerrain:false,
+const placement=ref(null)
+const options=shallowReactive({laserHit,markers:(points,preview)=>{markers.value=points;placement.value=preview},showLocations:false,showGlobal:false,showPlan:true,showPrediction:true,showCandidates:false,showStop:false,showLocal:false,showTrail:true,showLaser:true,showTerrain:false,
   showModel:false,navCloud:false,captureCloud:true,showHistory:true,showRobot:true,followMap:false})
 function panels(ui,signal){
   document.addEventListener('pointerdown',e=>{
@@ -71,7 +76,7 @@ const session=shallowReactive({
 })
 const scenes=shallowReactive({items:[arena],target:null,stopping:false,error:''})
 const switching=computed(()=>scenes.stopping||!!scenes.target)
-const {edit,targets:editTargets,total,places,reset:resetDraft,select,restoreTask,matchesTask,planTarget}=
+const {edit,targets:editTargets,total,places,syncDrafts,reset:resetDraft,select,restoreTask,matchesTask,planTarget}=
   useSimulationDraft(sceneTargets(arena),draft?.edit)
 const ui=shallowReactive({task:routeTask(),scene:arena,sceneNotice:'',sceneError:false,options,
   tool:'pick',cursor:'map · m',lens:draft?.lens??'follow',
@@ -119,7 +124,7 @@ const locationStatus=computed(()=>{
   const s=live.value
   if(session.failed)return '连接中断'
   if(playback.replaying)return '只读回放'
-  if(!s.active)return s.map?'待定位':''
+  if(!s.active)return ''
   if(s.phase==='mapping')return s.surveyPaused?'建图暂停':'正在建图'
   if(s.phase==='boot')return '启动中'
   if(s.phase==='localizing')return '定位中'
@@ -282,6 +287,7 @@ const goalLocked=computed(()=>!binding.value||playback.replaying||editingLocked.
 const boxLocked=computed(()=>!navigation.value||editingLocked.value||lock.value||!online.value||inflight.value||live.value.phase==='arrived')
 function inMap([x,y]){
   const g=live.value.map
+  if(!g)return false
   const i=Math.floor((x-g.x)/g.res),j=Math.floor((y-g.y)/g.res)
   return i>=0&&j>=0&&i<g.w&&j<g.h
 }
@@ -300,7 +306,7 @@ const goLabel=computed(()=>{
   const task=patrol.value?'巡检':'导航'
   if(resumable.value&&live.value.phase==='blocked')return patrol.value?'重试当前站':'重试导航'
   if(resumable.value&&live.value.phase==='paused')return returning.value?'返回任务':'继续'+task
-  return '开始'+task
+  return (live.value.active?'开始':'启动并')+task
 })
 const canReplayClip=computed(()=>!recorder.value?.active&&playback.canReplayClip)
 const source=computed(()=>{
@@ -349,6 +355,11 @@ const stops=computed(()=>{
 const progress=computed(()=>routeProgress(current.value))
 const activeStop=computed(()=>current.value.waypoint_index??-1)
 const completed=computed(()=>current.value.phase==='arrived'&&!patrol.value&&matchesTask(current.value)?1:progress.value.completed)
+const planLabel=computed(()=>{
+  if(session.pending||live.value.phase==='planning')return '规划中…'
+  if(!live.value.active)return '启动并预览'
+  return patrol.value&&completed.value?'从首站预览':'预览路径'
+})
 const length=computed(()=>current.value.path?.reduce((sum,q,i,list)=>
   i?sum+Math.hypot(q[0]-list[i-1][0],q[1]-list[i-1][1]):0,0))
 const goal=computed(()=>{
@@ -358,25 +369,42 @@ const goal=computed(()=>{
   if(patrol.value)return stops.value[Math.max(0,activeStop.value)]||null
   return playback.replaying?singleGoal(s)||(playback.isClip?null:sceneTargetsNow.value.selected):edit.selected
 })
-const overlay=computed(()=>navigation.value&&binding.value&&!goalLocked.value&&!executing.value&&!options.showTerrain)
-const editorRoute=computed(()=>places.value.map(p=>[p.x,p.y,p.yaw]))
+const navPanel=ref(null)
+const overlay=computed(()=>navigation.value&&!navPanel.value?.browsingRoutes&&binding.value&&!goalLocked.value&&!executing.value&&!options.showTerrain)
+const routePreview=computed(()=>navigation.value&&!options.showTerrain?navPanel.value?.routePreview:null)
+const pointLibrary=computed(()=>navigation.value?navPanel.value?.library:null)
+const canEditMap=computed(()=>overlay.value&&!navPanel.value?.readOnlyRoute&&!navPanel.value?.saving)
+const editorRoute=computed(()=>pointLibrary.value?.markers??places.value.map(p=>[p.x,p.y,p.yaw]))
+const libraryTargets=computed(()=>(routePreview.value?.markers??pointLibrary.value?.markers)?.map(([x,y,yaw])=>fromPlace({x,y,yaw})))
+function selectMarker(i){
+  if(pointLibrary.value)pointLibrary.value.select(i)
+  else selectedStation.value=i
+}
 watch([()=>binding.value?.version,patrol],()=>{selectedStation.value=editTargets.value.length-1})
-watch([current,goal,()=>ui.world,stops,patrol,goalLocked,options,capture,overlay,visibleViews],([s,target,scene],[prev,oldGoal,oldScene])=>{
+watch([current,goal,()=>ui.world,stops,patrol,goalLocked,options,capture,overlay,canEditMap,visibleViews,libraryTargets],([s,target,scene],[prev,oldGoal,oldScene])=>{
   if(!s.phase)return
   const initial=scene!==oldScene||!prev?.phase
-  const route=overlay.value?editTargets.value:patrol.value&&target?stops.value:[]
-  if(visibleViews.value.includes('map'))mapper.update(s,target,route,!!overlay.value)
+  const showMarkers=!!(overlay.value||routePreview.value)
+  const route=showMarkers?(libraryTargets.value??editTargets.value):patrol.value&&target?stops.value:[]
+  if(visibleViews.value.includes('map'))mapper.update(s,libraryTargets.value?null:target,route,!!canEditMap.value,showMarkers)
   if(visibleViews.value.includes('scene'))scene?.update(s,target,initial||target!==oldGoal&&!playback.replaying||playback.replaying&&!playback.playing)
 },{flush:'post'})
 function fail(msg){session.notice=msg;session.pending=null}
-async function send(op,params={}){
+// Retain the accepted task across page changes and manual detours. Never
+// send display metadata to the simulator or infer labels from the catalog.
+const submitted=ref(draft?.submitted??null)
+const execution=computed(()=>{
+  const active=submitted.value
+  return active?.run===live.value.run&&matchesExecution(active?.snapshot,live.value,true)?active.snapshot:null
+})
+async function send(op,params={},snapshot){
   if(session.busy||signal.aborted)return false
   try{
-    session.request=dispatch(op,params)
+    session.request=dispatch(op,params,snapshot)
     return await session.request
   }finally{session.request=null}
 }
-async function dispatch(op,params){
+async function dispatch(op,params,snapshot){
   // A running pre-upgrade supervisor may start moving on an ordinary launch.
   if(['launch','survey','rebuild'].includes(op)&&typeof live.value.localized!=='boolean'){
     fail('仿真服务版本过旧，请重启本机工作台')
@@ -390,6 +418,7 @@ async function dispatch(op,params){
   const ticket=generation
   const {run,revision}=session.live
   const taskBinding=binding.value
+  if(op==='resume')snapshot=execution.value
   const linked=['repeat','plan','patrol','go','resume','relocalize'].includes(op)&&taskBinding
   if(op==='launch'&&experimental.value&&navigation.value&&planner.value==='Nav2'&&cmu.value)params={...params,cmu:true}
   if(op==='go')params={...params,planner:experimental.value&&planner.value==='SCAN-Planner'?'scan':'nav2'}
@@ -411,8 +440,10 @@ async function dispatch(op,params){
       // The direct-start receipt may still carry the previous task's final frame.
       const initial=op==='go'&&('x' in params||params.waypoints)
         ?{...live.value,completed:0,path:[],waypoints:params.waypoints}:live.value
-      history.begin(initial,taskBinding,edit.patrol?edit.route:null,total.value,sourceRecording())
+      if(op==='go')submitted.value={run,snapshot}
+      history.begin(initial,snapshot?.binding??taskBinding,snapshot?.route,snapshot?.total??total.value,sourceRecording())
     }
+    if(['cancel','shutdown','plan','patrol','repeat'].includes(op))submitted.value=null
     if(op==='cancel')history.finish('cancelled')
     if(op==='shutdown')history.finish('interrupted','已结束仿真')
     if(op==='plan'||op==='patrol'){
@@ -444,14 +475,15 @@ function plan(execute=false){
   if(planLocked.value)return
   leave()
   const target=planTarget()
+  const snapshot=execute?navPanel.value?.capture():null
   const version=binding.value?.version
   const {run,revision,phase}=live.value
   act(async()=>{
     if(binding.value?.version!==version||live.value.run!==run||live.value.revision!==revision||live.value.phase!==phase)return
     if(!session.live.active){
       if(!await send('launch'))return
-      session.pending={target,version,execute,start:performance.now()}
-    }else await submit(target,execute)
+      session.pending={target,version,execute,snapshot,start:performance.now()}
+    }else await submit(target,execute,snapshot)
   })
 }
 function go(){
@@ -459,18 +491,19 @@ function go(){
   if(running.value)return access.stop()
   if(returning.value&&live.value.phase==='paused')return access.ask()
   if(!resumable.value)return plan(true)
+  const snapshot=navPanel.value?.capture()
   const {run,revision,phase}=live.value
   act(()=>{
     if(goLocked.value||live.value.run!==run||live.value.revision!==revision||live.value.phase!==phase)return
-    return send(phase==='preview'?'go':'resume')
+    return send(phase==='preview'?'go':'resume',{},snapshot)
   })
 }
-function submit(target,execute){
+function submit(target,execute,snapshot){
   session.pending=null
   control.returnRun=null
   if(execute){
     if(control.granted||document.hidden||planner.value!=='Nav2')return fail('已取消启动，请确认控制权和规划器后重试')
-    return send('go',target)
+    return send('go',target,snapshot)
   }
   return send(target.waypoints?'patrol':'plan',options.showCandidates?{...target,candidates:true}:target)
 }
@@ -489,7 +522,7 @@ function advance(){
       if(!control.granted&&!document.hidden)return send('repeat',repeat)
       return fail('已取消自动启动，请确认控制权并重新开始巡检')
     }
-    submit(session.pending.target,session.pending.execute)
+    submit(session.pending.target,session.pending.execute,session.pending.snapshot)
   }
 }
 let firstState
@@ -659,15 +692,16 @@ function editStops(points){
   edit.stops=points
 }
 function point(goal){
-  if(!navigation.value||playback.replaying||goalLocked.value||!session.shown.map)return
+  if(!navigation.value||navPanel.value?.browsingRoutes||playback.replaying||goalLocked.value||!session.shown.map)return
   const [x,y]=goal
   if(!inMap(goal)){
     fail('请在地图范围内选点');return
   }
+  if(pointLibrary.value)return pointLibrary.value.pick(x,y,goal[2]==null?null:deg(goal[2]),()=>routeOverlay.value?.dismiss())
   leave();session.notice=''
   const pose=[x,y,goal[2]===null?null:deg(goal[2])*Math.PI/180]
-  if(edit.patrol)editStops([...edit.stops,pose])
-  else select(pose)
+  if(edit.patrol)return navPanel.value?.startAt(x,y,goal[2]==null?null:deg(goal[2]))
+  select(pose)
   selectedStation.value=editTargets.value.length-1
 }
 function obstacle([x,y]){
@@ -692,15 +726,19 @@ function reorder(points){
   editStops(points.map(p=>originals.get(p)??fromPlace(p)))
 }
 const navDeck=ref(null),routeOverlay=ref(null)
-function orientStation(){
+function startPick(){
   options.showTerrain=false
   ui.tool='pick'
   navDeck.value.reveal('map')
+}
+function orientStation(){
+  startPick()
   nextTick(()=>routeOverlay.value?.orient())
 }
 function editStation(index,patch){
+  if(pointLibrary.value)return pointLibrary.value.move(index,patch)
   if(goalLocked.value||!places.value[index])return
-  const target=fromPlace({...places.value[index],...patch})
+  const target=fromPlace({...places.value[index],...patch,pointId:undefined})
   if(edit.patrol)editStops(edit.stops.with(index,target))
   else select(target)
 }
@@ -756,7 +794,7 @@ function releasePage(event){
 window.addEventListener('pagehide',releasePage,{signal})
 onBeforeUnmount(()=>{
   bench.simulationDraft={scene:ui.scene.id,version:ui.scene.version,
-    mapVersion:live.value.mapId,edit:{...edit},lens:ui.lens,returnRun:control.returnRun}
+    mapVersion:live.value.mapId,submitted:submitted.value,edit:{...edit},lens:ui.lens,returnRun:control.returnRun}
   releasePage()
   lifetime.abort()
   ui.world?.dispose()
@@ -787,19 +825,19 @@ const {survey,metrics,feedback}=useNavigationTelemetry({live,current,playback,re
     <div class="simActions">
       <div id="operateSession"></div>
       <span id="simPermission" :hidden="(!live.active&&!session.failed&&!control.waiting&&!playback.replaying)||(navigation&&playback.replaying&&!standalone)" role="status" :data-granted="control.granted">{{permission}}</span>
-      <button v-if="!live.active&&!playback.replaying&&!session.restarting" class="primary" id="launch"
-              :disabled="lock||ui.scene.missing||session.failed||!!session.pending" @click="act(()=>send('launch'))">启动仿真</button>
+      <Button size="sm" v-if="!live.active&&!playback.replaying&&!session.restarting" :variant="navigation&&binding?'outline':'default'" id="launch"
+              :disabled="lock||ui.scene.missing||session.failed||!!session.pending" @click="act(()=>send('launch'))"><Play/>启动仿真</Button>
       <Teleport defer to="#surveyAccess" :disabled="!capture">
       <template v-if="live.active||playback.replaying||session.restarting">
-      <button v-if="manual" id="simEnable" :disabled="!control.granted&&(!canEnable||lock)"
+      <Button size="sm" variant="outline" v-if="manual" id="simEnable" :disabled="!control.granted&&(!canEnable||lock)"
               :aria-pressed="control.granted" @click="control.granted?access.stop():access.enable()">
         {{control.granted?'锁定控制':running?'暂停并接管':'启用仿真控制'}}
-      </button>
-      <button v-else-if="!playback.replaying" id="takeover" :disabled="!canEnable||lock||live.goal&&!matchesTask(live)"
-              @click="access.enable" title="先暂停，确认停止后在本页接管">{{live.goal?'人工接管':'启用仿真控制'}}</button>
+      </Button>
+      <Button size="sm" variant="outline" v-else-if="!playback.replaying" id="takeover" :disabled="!canEnable||lock||live.goal&&!matchesTask(live)"
+              @click="access.enable" title="先暂停，确认停止后在本页接管">{{live.goal?'人工接管':'启用仿真控制'}}</Button>
       </template>
       </Teleport>
-      <button v-if="!capture&&autoSurvey&&live.surveyPaused" id="resumeSurvey" :disabled="lock" @click="act(()=>send('resume'))">继续扫描</button>
+      <Button size="sm" variant="outline" v-if="!capture&&autoSurvey&&live.surveyPaused" id="resumeSurvey" :disabled="lock" @click="act(()=>send('resume'))">继续扫描</Button>
       <button id="simStop" :hidden="!online&&!session.pending&&!autoSurvey&&!live.active" :disabled="!!control.saving||!!live.surveyPaused||!online&&!session.pending&&!autoSurvey" @click="stop(false)"
               :title="autoSurvey?'暂停自动扫描，保留当前进度':'空格停止移动，Esc 停止并锁定控制'">
         <i></i>{{autoSurvey?'暂停扫描':'停止'}}
@@ -822,8 +860,8 @@ const {survey,metrics,feedback}=useNavigationTelemetry({live,current,playback,re
       </Teleport>
       <Teleport defer :to="navigation?'#taskSession':'#operateSession'" :disabled="standalone&&!floating">
       <div class="viewOptions">
-        <button id="restart" :hidden="!live.active||playback.replaying||capture&&inflight" :disabled="lock||session.restarting||inflight||running||!!control.granted" @click="restart()"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 4v6h6M3 10a9 9 0 1 1 2 8"/></svg>重置场景</button>
-        <button id="power" class="subtle" :hidden="!live.active" :disabled="lock||live.phase==='stopping'||!!control.saving" @click="shutdown">{{live.phase==='mapping'?'放弃并结束仿真':'结束仿真'}}</button>
+        <Button size="sm" variant="outline" id="restart" :hidden="!live.active||playback.replaying||capture&&inflight" :disabled="lock||session.restarting||inflight||running||!!control.granted" @click="restart()"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 4v6h6M3 10a9 9 0 1 1 2 8"/></svg>重置场景</Button>
+        <Button size="sm" variant="ghost" id="power" class="subtle" :hidden="!live.active" :disabled="lock||live.phase==='stopping'||!!control.saving" @click="shutdown">{{live.phase==='mapping'?'放弃并结束仿真':'结束仿真'}}</Button>
       </div>
       </Teleport>
     </div>
@@ -837,14 +875,14 @@ const {survey,metrics,feedback}=useNavigationTelemetry({live,current,playback,re
           <small v-if="current.simBase&&!current.localization">{{current.simBase}}</small>
           <small v-if="current.localization" :title="current.simBase">{{current.localization}}</small>
           <div class="sim-toolset">
-            <button v-if="recorder?.active&&!capture" class="stopRecord" @click="finishCapture">结束录制</button>
-            <button id="layers" popovertarget="layerMenu">
-              <svg viewBox="0 0 24 24"><path d="m3 7 9-4 9 4-9 4zM3 12l9 4 9-4M3 17l9 4 9-4"/></svg>图层
-            </button>
+            <Button size="sm" variant="outline" v-if="recorder?.active&&!capture" class="stopRecord" @click="finishCapture">结束录制</Button>
+            <Button size="sm" variant="outline" id="layers" popovertarget="layerMenu">
+              <Layers/>图层
+            </Button>
             <div v-if="standalone" id="simViewMenu"></div>
-            <button class="simMore" popovertarget="simUtilities" aria-label="仿真工具" title="仿真工具">
-              <svg viewBox="0 0 24 24"><path stroke-width="3.5" d="M5 12h.01M12 12h.01M19 12h.01"/></svg><span>工具</span>
-            </button>
+            <Button size="sm" variant="ghost" class="simMore" popovertarget="simUtilities" aria-label="仿真工具" title="仿真工具">
+              <Ellipsis/><span>工具</span>
+            </Button>
           </div>
           <div id="simUtilities" popover="auto" ref="utilities" aria-label="仿真工具">
             <div id="operateRecord"></div>
@@ -853,28 +891,31 @@ const {survey,metrics,feedback}=useNavigationTelemetry({live,current,playback,re
         </div>
         <div id="layerMenu" ref="layerMenu" class="mapLayerMenu" popover="auto" aria-label="图层">
           <label v-if="mine&&current.map&&ui.heights&&!live.active&&!playback.replaying">
-            <input type="checkbox" id="showTerrain" v-model="options.showTerrain">预览完整地形
+            <Switch id="showTerrain" v-model="options.showTerrain"/>预览完整地形
           </label>
-          <label><input type="checkbox" id="showLaser" v-model="options.showLaser">激光回波</label>
-          <label v-if="capture&&cloudView"><input type="checkbox" id="showHistory" v-model="options.showHistory" :disabled="!live.active&&!playback.replaying">累计激光回波</label>
-          <label v-if="floating&&cloudView&&(!mine||live.active||playback.replaying)"><input type="checkbox" id="showModel" v-model="options.showModel" :disabled="!current.scan?.length">叠加场景模型</label>
-          <label v-if="navigation"><input type="checkbox" id="showPlan" v-model="options.showPlan">计划路径</label>
-          <label><input type="checkbox" id="showTrail" v-model="options.showTrail">实际轨迹</label>
-          <label v-if="floating"><input type="checkbox" id="showRobot" v-model="options.showRobot" :disabled="ui.lens==='first'">机器人位置</label>
+          <label><Switch id="showLaser" v-model="options.showLaser"/>激光回波</label>
+          <label v-if="capture&&cloudView"><Switch id="showHistory" v-model="options.showHistory" :disabled="!live.active&&!playback.replaying"/>累计激光回波</label>
+          <label v-if="floating&&cloudView&&(!mine||live.active||playback.replaying)"><Switch id="showModel" v-model="options.showModel" :disabled="!current.scan?.length"/>叠加场景模型</label>
+          <label v-if="navigation"><Switch id="showPlan" v-model="options.showPlan"/>计划路径</label>
+          <label><Switch id="showTrail" v-model="options.showTrail"/>实际轨迹</label>
+          <label v-if="floating"><Switch id="showRobot" v-model="options.showRobot" :disabled="ui.lens==='first'"/>机器人位置</label>
           <template v-if="!navigation">
-            <label><input type="checkbox" id="showGlobal" v-model="options.showGlobal">全局代价地图</label>
-            <label><input type="checkbox" id="showLocal" v-model="options.showLocal">局部代价地图</label>
+            <label><Switch id="showGlobal" v-model="options.showGlobal"/>全局代价地图</label>
+            <label><Switch id="showLocal" v-model="options.showLocal"/>局部代价地图</label>
           </template>
         </div>
         <div class="sim-surfaces">
           <ViewDeck ref="navDeck" :storage-key="'sim-'+ui.task" :views="simViews" :default-layout="capture?'vertical':navigation?'horizontal':'pip'" :toolbar="standalone?'#simViewMenu':'#plannerLayout'"
                     @visibility-change="visibleViews=$event">
             <template #map>
-              <div class="sim-grid">
-                <canvas id="map" ref="mapCanvas" :data-tool="ui.tool==='pick'&&(manual||goalLocked)?'pan':ui.tool" :aria-label="manual?'SLAM 占据栅格，拖动平移，滚轮缩放':'SLAM 占据栅格。点击选目标，拖动设置朝向，滚轮缩放'"></canvas>
-                <RouteOverlay ref="routeOverlay" v-if="overlay" :markers="markers" :route="editorRoute" :selected="selectedStation"
-                              :editable="ui.tool==='pick'" :project-back="p=>mapper.meter(p)" :contains="inMap"
-                              @select="selectedStation=$event" @edit="editStation"/>
+              <div class="sim-grid" @pointerdown.capture="ui.tool==='pick'&&$event.target===mapCanvas&&routeOverlay?.beginBox($event)">
+                <canvas id="map" ref="mapCanvas" :data-tool="ui.tool==='pick'&&(!canEditMap)?'pan':ui.tool" :aria-label="manual?'SLAM 占据栅格，拖动平移，滚轮缩放':'SLAM 占据栅格。点击选目标，拖动设置朝向，滚轮缩放'"></canvas>
+                <RouteOverlay v-if="routePreview" :markers="markers" :route="routePreview.markers" :selected="routePreview.selected"/>
+                <RouteOverlay ref="routeOverlay"
+                              :batch="navPanel?.batch" :placement="placement" v-else-if="overlay" :markers="markers" :route="editorRoute" :selected="pointLibrary?pointLibrary.selected:selectedStation"
+                              :catalog="pointLibrary&&!navPanel?.editingRoute&&pointLibrary.selected<0" :hide-links="!!pointLibrary&&!navPanel?.editingRoute"
+                              :editable="canEditMap&&ui.tool==='pick'" :project-back="p=>mapper.meter(p)" :contains="inMap"
+                              @select="selectMarker" @edit="editStation"/>
                 <MapTools id="mapTools" :hidden="!current.map||overview" v-model:tool="ui.tool"
                           :manual="manual" @magnify="mapper.magnify($event)" @fit="mapper.fit()">
                   <button id="box" :hidden="manual" :aria-pressed="ui.tool==='box'" @click="ui.tool='box'"  :disabled="boxLocked" title="放置临时障碍" aria-label="放置临时障碍"><svg viewBox="0 0 24 24"><path d="m12 2 9 5v10l-9 5-9-5V7zM3 7l9 5 9-5M12 12v10"/></svg></button>
@@ -998,10 +1039,10 @@ const {survey,metrics,feedback}=useNavigationTelemetry({live,current,playback,re
         <div id="surveyFooter" v-show="capture"></div>
       </aside>
       <ResizeGrip/>
-      <NavigationPanel v-show="navigation" v-model:selected="selectedStation" :unavailable="!binding" :binding="binding" :points="places" :patrol="patrol"
+      <NavigationPanel ref="navPanel" :snapshot="execution" :contains="inMap" @pick="startPick" v-show="navigation" v-model:selected="selectedStation" :unavailable="!binding" :binding="binding" :points="places" :patrol="patrol"
                        :teaching="live.scanPlanner?.taught?taught?.name:null" :locked="!!goalLocked" :executing="executing" :manual="manual" :review="playback.replaying"
                        v-model:loops="edit.loops" :route="edit.route"
-                       @route="edit.route=$event" @apply="applyPlaces" @edit="(i,key,value)=>editStation(i,{[key]:value})" @change="reorder" @orient="orientStation" @mode="setPatrol">
+                       @route="edit.route=$event" @apply="applyPlaces" @catalog-change="syncDrafts" @edit="(i,key,value)=>editStation(i,{[key]:value})" @change="reorder" @orient="orientStation" @mode="setPatrol">
         <template #status><div id="navSticks"></div><span v-if="navigation" id="phase" :data-phase="current.phase">{{phaseLabel}}</span></template>
         <template #caption>
           <div id="taskSession">
@@ -1093,7 +1134,7 @@ const {survey,metrics,feedback}=useNavigationTelemetry({live,current,playback,re
             <button v-else-if="['paused','blocked'].includes(live.phase)" @click="send('resume')">继续巡检</button>
           </div>
           <NavigationExecution v-if="patrol" :state="live" :names="names"/>
-          <span v-else>目标 {{xy(live.scanPlanner?live.goal:edit.selected)}}</span>
+          <span v-else>目标 {{xy(live.goal??edit.selected)}}</span>
           <div class="executionStats">
             <span><small>当前速度 · m/s</small><strong>{{n(current.speed)}}</strong></span>
             <span v-if="live.scanPlanner"><small>已行走 · m</small><strong>{{n(live.scanPlanner.distance)}}</strong></span>
@@ -1104,15 +1145,15 @@ const {survey,metrics,feedback}=useNavigationTelemetry({live,current,playback,re
             <div v-if="control.confirmation" class="resumeTask" role="group" aria-label="确认返回任务">
               <p>从当前位置重新规划并继续{{patrol?'巡检':'导航'}}。{{remaining}}</p>
               <div class="action">
-                <button id="confirmResume" :disabled="lock" @click="access.confirm" class="primary">确认并继续</button>
-                <button id="stayPaused" @click="control.confirmation=null">保持暂停</button>
+                <Button size="sm" id="confirmResume" :disabled="lock" @click="access.confirm" class="primary">确认并继续</Button>
+                <Button size="sm" variant="outline" id="stayPaused" @click="control.confirmation=null">保持暂停</Button>
               </div>
             </div>
             <NavigationActions v-else v-show="!!binding" :label="goLabel" :pausing="running" :disabled="goLocked"
               :stop-label="!playback.replaying&&(session.pending||live.active&&live.goal&&live.phase!=='arrived')?'取消':''"
               :stop-disabled="lock||!!control.waiting" @submit="go" @stop="cancel">
               <template #preview>
-              <button id="plan" :hidden="executing&&live.phase!=='paused'" :class="{primary:goLocked&&!planLocked}" :disabled="planLocked" @click="plan()" v-text="session.pending||live.phase==='planning'?'规划中…':patrol&&completed?'从首站预览':'预览路径'"></button>
+              <button id="plan" :hidden="executing&&live.phase!=='paused'" :class="{primary:goLocked&&!planLocked}" :disabled="planLocked" @click="plan()">{{planLabel}}</button>
               </template>
             </NavigationActions>
           <div v-if="live.stopSource && live.phase==='running' && live.goal && live.pose" class="meta">
@@ -1139,11 +1180,11 @@ const {survey,metrics,feedback}=useNavigationTelemetry({live,current,playback,re
         </template>
         <template #advanced>
           <div v-if="navigation" class="advancedLayers">
-            <label><input type="checkbox" id="showPrediction" v-model="options.showPrediction">局部预测轨迹</label>
-            <label><input type="checkbox" id="showCandidates" v-model="options.showCandidates">候选轨迹（下次预览生效）</label>
-            <label><input type="checkbox" id="showStop" :disabled="!current.stopZone" v-model="options.showStop">碰撞停止区</label>
-            <label><input type="checkbox" id="showGlobal" v-model="options.showGlobal">全局代价地图</label>
-            <label><input type="checkbox" id="showLocal" v-model="options.showLocal">局部代价地图</label>
+            <label><Switch id="showPrediction" v-model="options.showPrediction"/>局部预测轨迹</label>
+            <label><Switch id="showCandidates" v-model="options.showCandidates"/>候选轨迹（下次预览生效）</label>
+            <label><Switch id="showStop" :disabled="!current.stopZone" v-model="options.showStop"/>碰撞停止区</label>
+            <label><Switch id="showGlobal" v-model="options.showGlobal"/>全局代价地图</label>
+            <label><Switch id="showLocal" v-model="options.showLocal"/>局部代价地图</label>
           </div>
           <div id="navMetrics"></div>
           <NavigationDiagnostics v-if="navigation" :frame="current"/>
@@ -1161,7 +1202,7 @@ const {survey,metrics,feedback}=useNavigationTelemetry({live,current,playback,re
       <div v-for="[id,label,value] in metrics" :key="id"><small v-text="label"></small><strong :id="id" v-text="metricsVisible?value:'—'"></strong></div>
     </section>
     </Teleport>
-    <small id="resolution" :hidden="capture||!current.map&&!overview" title="栅格分辨率" v-text="overview?'地形 · '+n(ui.scene.terrain.res*100,0)+' cm / 格':current.map?'SLAM · '+n(current.map.res*100,0)+' cm / 格':''"></small>
+    <small id="resolution" :hidden="capture||!current.map&&!overview" title="栅格分辨率">{{overview?'地形 · '+gridResolution(ui.scene.terrain.res):current.map?'SLAM · '+gridResolution(current.map.res):''}}</small>
     <button id="showFeedback" ref="feedbackButton" :aria-expanded="ui.feedback" @click="ui.feedback=!ui.feedback" aria-controls="feedback"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12h5l3-8 4 16 3-8h5"/></svg>关节反馈</button>
     </div>
     <article class="feedback" id="feedback" :hidden="!ui.feedback">
@@ -1225,7 +1266,14 @@ const {survey,metrics,feedback}=useNavigationTelemetry({live,current,playback,re
   box-shadow:0 8px 28px #071b3626
 }
 .stage #layerMenu:not(:popover-open){display:none}
-.stage #layerMenu label{padding:7px 10px;border-radius:6px}
+.stage #layerMenu label{display:flex;align-items:center;justify-content:space-between;flex-direction:row-reverse;gap:24px;padding:8px 10px;border-radius:6px;cursor:pointer}
+.stage #layerMenu{min-width:210px}
+.simDesk .advancedLayers label{display:flex;align-items:center;flex-direction:row-reverse;justify-content:space-between;gap:8px;padding:5px 0;cursor:pointer}
+.simDesk :deep(button[data-slot=switch][aria-checked]){padding:0;min-height:0;width:32px;height:18px;border-radius:99px;justify-content:flex-start;background:var(--edge);border:1px solid transparent}
+.simDesk :deep(button[data-slot=switch][aria-checked=true]){background:#2563da}
+.sim-toolset{gap:2px;padding:2px;border-radius:9px;background:var(--field)}
+.sim-toolset>button[data-slot]{height:29px;border:0;box-shadow:none;background:none;color:var(--muted);padding:0 9px}
+.sim-toolset>button.stopRecord{color:var(--danger)}
 .stage #layerMenu label:hover{background:var(--tint)}
 .sim-surfaces #terrainReadout{color:var(--view-ink);background:var(--view-tool)}
 @media(max-width:700px){.sim-surfaces{flex:none;height:clamp(306px,55dvh,500px)}}

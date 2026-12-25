@@ -109,12 +109,21 @@ def run_lio(node, feed, bag, scans, snapshot):
         q=msg.pose.pose.orientation
         if (msg.header.frame_id,msg.child_frame_id)!=('camera_init','body'):
             raise ValueError('Unexpected FAST-LIO odometry frame')
-        snapshot.odometry(msg)
         poses.append([ros_time_ns(msg),pos.x,pos.y,pos.z,q.x,q.y,q.z,q.w])
+        if snapshot.streaming:
+            snapshot.update(poses)
+        else:
+            snapshot.odometry(msg)
+
+    def body(msg):
+        scans.collect(ros_time_ns(msg), xyz(msg))
+        if snapshot.streaming:
+            snapshot.update(poses)
+
     node.create_subscription(Odometry,'/Odometry',receive,100)
-    node.create_subscription(PointCloud2, '/cloud_registered', snapshot.receive, qos_profile_sensor_data)
-    node.create_subscription(PointCloud2,'/cloud_registered_body',
-        lambda msg: scans.collect(ros_time_ns(msg), xyz(msg)),qos_profile_sensor_data)
+    if not snapshot.streaming:
+        node.create_subscription(PointCloud2, '/cloud_registered', snapshot.receive, qos_profile_sensor_data)
+    node.create_subscription(PointCloud2, '/cloud_registered_body', body, qos_profile_sensor_data)
     pcd = output.resolve() / 'fastlio.pcd'
     args = [BIN, '--ros-args', '--params-file', PARAMS,
             '-p', 'publish.scan_publish_en:=true', '-p', 'pcd_save.pcd_save_en:=true',

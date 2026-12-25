@@ -77,7 +77,7 @@ class JointTests(unittest.TestCase):
         np.testing.assert_array_equal(result, self.points[1:])
 
     def test_release_rejects_partial_filter(self):
-        deploy = runpy.run_path(str(ROOT/'script/deployment/deploy-navigation.py'))
+        deploy = runpy.run_path(str(ROOT/'scripts/deployment/deploy-navigation.py'))
         with self.assertRaisesRegex(ValueError, 'Incomplete dynamic'):
             deploy['check_filter']({'base_link_from_jt128.json'})
 
@@ -104,8 +104,8 @@ class JointTests(unittest.TestCase):
 
     @unittest.skipUnless(URDF.exists(), 'AS2 URDF cache required')
     def test_packaged_model_and_replay(self):
-        deploy = runpy.run_path(str(ROOT/'script/deployment/deploy-navigation.py'))
-        replay = runpy.run_path(str(ROOT/'script/verification/replay-self-filter.py'))
+        deploy = runpy.run_path(str(ROOT/'scripts/deployment/deploy-navigation.py'))
+        replay = runpy.run_path(str(ROOT/'scripts/verification/replay-self-filter.py'))
         with tempfile.TemporaryDirectory() as tmp:
             folder = Path(tmp)
             mount = folder/'mount.json'

@@ -1,4 +1,5 @@
 <script setup>
+import {Video} from '@lucide/vue'
 import {computed} from 'vue'
 import {useVideo} from '../../communication/useVideo'
 
@@ -10,9 +11,7 @@ const {visible,state,status}=useVideo(computed(()=>props.connected))
   <div id="live-camera" class="cameraPane" aria-label="前置相机">
     <video autoplay muted playsinline id="camera-frame" ref="video" aria-label="机械狗前置相机画面"
       aria-describedby="camera-status" :hidden="!visible"></video>
-    <svg v-if="!visible" class="cameraEmpty" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round">
-      <rect x="2" y="5" width="14" height="14" rx="3"/><path d="m16 10 6-3v10l-6-3"/>
-    </svg>
+    <Video v-if="!visible" class="cameraEmpty" :size="44" :stroke-width="1.4" aria-hidden="true"/>
     <span v-if="bare" id="camera-status" role="status" class="videoState" :data-state="state">{{status}}</span>
     <div v-else class="viewHead">
       <span id="camera-status" class="viewCaption" role="status" :data-state="state" :class="{overVideo:visible}">前置相机<span v-if="state==='stale'">{{ status }}</span></span>

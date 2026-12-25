@@ -1,3 +1,4 @@
+import '../shared/ui/ui.css'
 import {createApp} from 'vue'
 import Viewer from '../mapping/viewer/Viewer.vue'
 

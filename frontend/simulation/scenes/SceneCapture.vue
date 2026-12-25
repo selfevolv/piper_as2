@@ -1,5 +1,9 @@
 <script setup>
+import Button from '../../shared/ui/Button.vue'
+import Switch from '../../shared/ui/Switch.vue'
+import Input from '../../shared/ui/Input.vue'
 import SceneMaps from './SceneMaps.vue'
+import {gridResolution} from './scenes.js'
 const section=defineModel('section',{default:'实时建图'})
 async function extend(mapId){
   if(await props.send('extend',{mapId}))section.value='实时建图'
@@ -100,7 +104,7 @@ async function save(value){
   <article class="surveySettings" v-show="visible">
     <span id="surveyRecent"></span>
     <div class="bar" v-if="!mapping&&!recording&&!review">
-      <button v-for="tab in ['实时建图','地图管理']" :key="tab" :class="{primary:section===tab}" @click="section=tab">{{tab}}</button>
+      <Button size="sm" variant="outline" v-for="tab in ['实时建图','地图管理']" :key="tab" :aria-pressed="section===tab" :class="{primary:section===tab}" @click="section=tab">{{tab}}</Button>
     </div>
     <div v-else class="bar">
       <b>{{ review?'采集回放':result&&!recording?'建图完成':mapping||recording?'正在采集':'采集设置' }}</b>
@@ -118,15 +122,15 @@ async function save(value){
             <small v-else>{{frame.surveyPaused?'已暂停':frame.localization||'建图中'}}</small>
           </div>
           <div v-if="frame.teaching" class="surveyLine">
-            <button @click="send('mark',{seconds:hold})">添加巡检点 · {{frame.marks}}</button>
+            <Button size="sm" variant="outline" @click="send('mark',{seconds:hold})">添加巡检点 · {{frame.marks}}</Button>
             <label>停留 <input v-model.number="hold" type="number" min="0" style="width:55px"> 秒</label>
           </div>
           <div class="surveyLine">
-            <button v-if="mapping&&!manual&&!finishing" :disabled="blocked||finishing" @click="send('takeover')">手动接管</button>
-            <button v-if="mapping&&!manual&&frame.surveyPaused" id="resumeSurvey" :disabled="blocked||finishing" @click="send('resume')">继续扫描</button>
-            <Teleport defer to="#surveyFooter"><button id="capture" class="on" :disabled="mapping&&(finishing||!frame.map||manual&&!access.canSave.value||!manual&&blocked)" @click="end">
+            <Button size="sm" variant="outline" v-if="mapping&&!manual&&!finishing" :disabled="blocked||finishing" @click="send('takeover')">手动接管</Button>
+            <Button size="sm" variant="outline" v-if="mapping&&!manual&&frame.surveyPaused" id="resumeSurvey" :disabled="blocked||finishing" @click="send('resume')">继续扫描</Button>
+            <Teleport defer to="#surveyFooter"><Button size="sm" variant="outline" id="capture" class="on" :disabled="mapping&&(finishing||!frame.map||manual&&!access.canSave.value||!manual&&blocked)" @click="end">
               {{finishing?'正在生成地图…':frame.teaching?'结束并保存':'结束采集'}}
-            </button></Teleport>
+            </Button></Teleport>
           </div>
         </template>
         <template v-else-if="result">
@@ -134,15 +138,15 @@ async function save(value){
           <MapSave v-model="name" :saved="saved" :busy="saving" @save="save"/>
           <a v-if="saved" href="/simulation#nav" class="primary">前往自主导航</a>
           <div class="surveyLine">
-            <small>{{frame.map.w}} × {{frame.map.h}} · {{Math.round(frame.map.res*100)}} cm / 格</small>
-            <button class="again" :disabled="saving" @click="dismissed=completed;completed=''">再次采集</button>
+            <small>{{frame.map.w}} × {{frame.map.h}} · {{gridResolution(frame.map.res)}}</small>
+            <Button size="sm" variant="outline" class="again" :disabled="saving" @click="dismissed=completed;completed=''">再次采集</Button>
           </div>
         </template>
         <template v-else>
           <fieldset :disabled="!!starting">
             <div class="surveyLine options">
-              <label><input id="surveySlam" type="checkbox" v-model="slam">SLAM 建图</label>
-              <label><input id="surveyRaw" type="checkbox" v-model="raw">保存原始数据</label>
+              <label><Switch id="surveySlam" v-model="slam"/>SLAM 建图</label>
+              <label><Switch id="surveyRaw" v-model="raw"/>保存原始数据</label>
             </div>
             <div class="surveyLine" v-if="slam">
               <label for="surveyMethod">采集方式</label>
@@ -154,7 +158,7 @@ async function save(value){
               </select>
               <small title="导航栅格分辨率">5 cm / 格</small>
             </div>
-            <input v-if="slam&&method==='teach'" v-model="routeName" maxlength="50" placeholder="路线名称（可选）">
+            <Input v-if="slam&&method==='teach'" v-model="routeName" maxlength="50" placeholder="路线名称（可选）"/>
             <div class="surveyLine" v-if="raw">
               <label for="surveyContents">录制内容</label>
               <select id="surveyContents" v-model="full">
@@ -167,10 +171,20 @@ async function save(value){
           <small v-else-if="slam&&access.state.granted">请先停止并锁定控制</small>
           <small v-else-if="slam&&method==='explore'">Explore Lite</small>
           <small v-else-if="slam&&method==='rebuild'">将沿预设路线自动行走</small>
-          <Teleport defer to="#surveyFooter"><button id="capture" class="primary" :disabled="!allowed" @click="start">{{starting?'正在启动…':slam&&method==='teach'?'开始示教':'开始采集'}}</button></Teleport>
+          <Teleport defer to="#surveyFooter"><Button size="sm" id="capture" class="primary" :disabled="!allowed" @click="start">{{starting?'正在启动…':slam&&method==='teach'?'开始示教':'开始采集'}}</Button></Teleport>
         </template>
       </template>
       <div id="surveyNotice"></div>
     </div>
   </article>
 </template>
+
+<style scoped>
+.surveySettings .surveyLine.options label{cursor:pointer;min-width:0}
+.surveySettings .surveyLine.options label:has([aria-checked=true]){background:var(--tint);color:var(--accent);border-color:transparent}
+.surveySettings .bar:has([aria-pressed]){display:grid;grid-template-columns:1fr 1fr;gap:4px}
+.surveySettings .surveyLine.options :deep(button[role=switch]:is(#surveySlam,#surveyRaw)){
+  background:var(--edge);justify-content:flex-start;border-color:transparent;padding:0
+}
+.surveySettings .surveyLine.options :deep(button[aria-checked=true]:is(#surveySlam,#surveyRaw)){background:#2563da}
+</style>

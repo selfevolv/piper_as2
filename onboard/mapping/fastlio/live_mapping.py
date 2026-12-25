@@ -1,6 +1,9 @@
 """One isolated FAST-LIO run, fed from the recorder's committed sensor messages."""
 from collections import deque
-from contextlib import closing
+from contextlib import closing, contextmanager
+import json
+import os
+import subprocess
 from pathlib import Path
 import sqlite3
 import select
@@ -10,6 +13,7 @@ import time
 import numpy as np
 
 import profile_as2
+import preview
 from preview import Snapshot, batches
 import lio_session
 
@@ -77,8 +81,81 @@ class LiveInput:
             raise ValueError('Incomplete live FAST-LIO input')
 
 
-def run(folder, scans):
-    snapshot = Snapshot(Path('logs') / (folder.name + '.oct'))
+class StreamPreview:
+    """Only matched pose records travel through the pipe. Scans stay on disk."""
+    streaming = True
+
+    def __init__(self, path, scans):
+        self.path = path
+        self.scans = scans
+        self.sent = 0
+        self.proc = None
+
+    def start(self):
+        import yaml
+        mapping = yaml.safe_load(Path(lio_session.PARAMS).read_text())['/**']['ros__parameters']['mapping']
+        if mapping['extrinsic_est_en']:
+            raise ValueError('Streaming requires fixed LiDAR extrinsics')
+        fd = self.scans.stream.fileno()
+        env = {k:v for k,v in os.environ.items() if k not in
+               ('LD_LIBRARY_PATH','PYTHONPATH','PYTHONHOME','CONDA_PREFIX')}
+        script = Path(preview.__file__)
+        env['PYTHONPATH'] = os.pathsep.join([str(Path(os.environ['AS2_STATIC_SCRIPT']).parent),
+                                            str(Path(profile_as2.__file__).parent)])
+        self.proc = subprocess.Popen([os.environ['AS2_STATIC_PYTHON'], '-B', str(script),
+            '--stream', str(self.path), str(fd), json.dumps(mapping['extrinsic_T'])],
+            env=env, pass_fds=(fd,), stdin=subprocess.PIPE)
+        os.set_blocking(self.proc.stdin.fileno(), False)
+
+    def report_error(self, exc):
+        print('Streaming preview:', exc, file=sys.stderr)
+        self.path.with_suffix('.preview-error').write_text(str(exc)[:120])
+        if self.proc is not None:
+            self.proc.stdin.close()
+
+    def update(self, poses):
+        if self.proc is None or self.proc.stdin.closed:
+            return
+        try:
+            while self.sent < min(len(poses), len(self.scans.stamps)):
+                row = poses[self.sent]
+                if row[0] != self.scans.stamps[self.sent]:
+                    raise ValueError('FAST-LIO preview timestamp mismatch')
+                self.scans.stream.flush()
+                # One JSON pose is smaller than PIPE_BUF. EAGAIN leaves the
+                # index unchanged and the next callback retries in order.
+                os.write(self.proc.stdin.fileno(), (json.dumps(row)+'\n').encode())
+                self.sent += 1
+        except BlockingIOError:
+            pass
+        except (OSError, ValueError) as exc:
+            self.report_error(exc)
+
+    def close(self):
+        if self.proc is not None:
+            self.proc.stdin.close()
+            self.proc.wait()
+            self.proc = None
+
+
+@contextmanager
+def preview_for(folder, scans, clean):
+    path = Path('logs') / (folder.name + '.oct')
+    if not clean:
+        yield Snapshot(path)
+        return
+    worker = StreamPreview(path, scans)
+    try:
+        try:
+            worker.start()
+        except Exception as exc:
+            worker.report_error(exc)
+        yield worker
+    finally:
+        worker.close()
+
+
+def run(folder, scans, clean=True):
     source = LiveInput(folder)
 
     def feed(pubs, proc):
@@ -111,7 +188,7 @@ def run(folder, scans):
             lio_session.rclpy.spin_once(node, timeout_sec=.05)
         return len(source.sent)
 
-    with profile_as2.ros_node('as2_live_mapping') as node:
+    with profile_as2.ros_node('as2_live_mapping') as node, preview_for(folder, scans, clean) as snapshot:
         result = lio_session.run_lio(node, feed, folder.name, scans, snapshot)
     _, expected = profile_as2.verify_bag(folder)
     source.complete(expected)

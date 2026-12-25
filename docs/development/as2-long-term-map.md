@@ -16,10 +16,10 @@
 
 ```bash
 export RTAB_ROOT=/tmp/as2-rt
-bash ros2_ws/build/build-memory.sh -I/usr/include/pcl-1.14 -I/usr/include/eigen3
+bash simulation/build/build-memory.sh -I/usr/include/pcl-1.14 -I/usr/include/eigen3
 export AS2_RTAB_SURVEY=1
 export AS2_MEMORY_DIR="$HOME/.local/share/as2-ros/memory-lab"
-bash ros2_ws/bench/run-offline.sh --lyrical nav-bench T01 T02 T01
+bash simulation/bench/run-offline.sh --lyrical nav-bench T01 T02 T01
 
 ```
 
@@ -36,7 +36,7 @@ AS2_RTAB_SURVEY=1 为隔离仿真选择 RTAB-Map 全局后端。该模式只启�
 同时设置 AS2_MEMORY_DIR 时，按新版本号首次安装数据库，不覆盖已有数据库。未设置长期目录时，建图库只留在实验工作目录。初次建图请使用新的隔离目录并保留同一长期目录。旧缓存的 PCD 不提供历史位姿图。导航新增关键帧不会直接改变发布中的地图。下面命令以数据库快照导出未批准的独立候选版本。它拒绝未连通的图、旧版本、已有输出目录和导出不完整的地图。仍要单独检验重定位、路线一致性和通行性。
 
 ```bash
-bash ros2_ws/bench/run-offline.sh --lyrical nav-bench --export-candidate \
+bash simulation/bench/run-offline.sh --lyrical nav-bench --export-candidate \
   /absolute/base-map "$AS2_MEMORY_DIR" /absolute/new-candidate
 ```
 
@@ -46,11 +46,11 @@ bash ros2_ws/bench/run-offline.sh --lyrical nav-bench --export-candidate \
 
 ```bash
 export EXPLORE_SRC=/absolute/m-explore-ros2/explore
-bash ros2_ws/build/build-frontiers.sh
-bash ros2_ws/bench/run-offline.sh --lyrical nav-bench --frontier T01
-bash ros2_ws/bench/run-offline.sh --lyrical nav-bench --resume-exploration T12
-bash ros2_ws/bench/run-offline.sh --lyrical nav-bench --loss T01
-bash ros2_ws/bench/run-offline.sh --lyrical nav-bench --candidate-map /absolute/new-candidate T01
+bash simulation/build/build-frontiers.sh
+bash simulation/bench/run-offline.sh --lyrical nav-bench --frontier T01
+bash simulation/bench/run-offline.sh --lyrical nav-bench --resume-exploration T12
+bash simulation/bench/run-offline.sh --lyrical nav-bench --loss T01
+bash simulation/bench/run-offline.sh --lyrical nav-bench --candidate-map /absolute/new-candidate T01
 ```
 
 探索只产生候选目标，Mission 拥有导航句柄。一次 explore 请求只选择一个可预览的边界目标，仍需通过既有规划、净空和执行检查。不启动独立探索节点，不取消其他任务。已暂停的巡检可以暂存，探索到达后恢复到待确认状态。没有自动无限循环探索或网页控制入口。

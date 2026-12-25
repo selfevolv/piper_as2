@@ -2,13 +2,13 @@
 
 AS2 × PiPER 工作台面向 AS2 四足机器人的遥操作、环境感知、实时建图与自主巡检，支持真机操作、数据回放和仿真验证。
 
-[Windows 安装](#windows-安装) · [工作台启动](#启动) · [机载部署](#机载部署) · [运行维护](#运行维护与故障排查) · [源码导航](#源码导航) · [操作指南](docs/guides/workbench.md) · [工程手册](docs/development/AS2-development-handbook.md)
+[Windows 安装](#windows-安装) · [硬件设计与装配](hardware/README.md) · [工作台启动](#启动) · [机载部署](#机载部署) · [运行维护](#运行维护与故障排查) · [源码导航](#源码导航) · [操作指南](docs/guides/workbench.md) · [工程手册](docs/development/AS2-development-handbook.md)
 
 ## 系统组成
 
 | 运行环境 | 主要职责 | 部署方式 |
 |---|---|---|
-| Windows 工作站 | 提供浏览器操作界面，管理设备连接、遥控指令、巡检路线和本地数据 | 通过[安装脚本](script/setup/setup_as2.py)配置主站、前端和 DDS 数据服务 |
+| Windows 工作站 | 提供浏览器操作界面，管理设备连接、遥控指令、巡检路线和本地数据 | 通过[安装脚本](scripts/setup/setup_as2.py)配置主站、前端和 DDS 数据服务 |
 | 机载计算机（Jetson Orin） | 录制传感器数据，执行实时建图、定位、障碍物感知和巡检任务 | 按[机载服务](#机载服务与发布范围)分别部署和更新 |
 | 本地仿真环境 | 使用 MuJoCo 进行动力学仿真，使用 ROS 2 和 Nav2 验证导航功能 | 按需配置[仿真环境](#仿真与可选组件)，无需连接真机 |
 
@@ -19,28 +19,28 @@ AS2 × PiPER 工作台面向 AS2 四足机器人的遥操作、环境感知、�
 安装前需准备 Git、Python、[uv](https://docs.astral.sh/uv/) 和 Node.js 24。首次安装需要联网。除非另有说明，本文命令均在 Windows 工作站的仓库根目录下使用 PowerShell 执行。
 
 ```powershell
-python script/setup/setup_as2.py
+python scripts/setup/setup_as2.py
 ```
 
 默认安装 WebRTC 主站、Vue 前端和 DDS 数据服务。主站与 DDS 数据服务依赖不同版本的 Python 和 NumPy，安装脚本为二者分别配置虚拟环境。
 
 | 组件 | 独立安装或更新命令 | 运行环境 |
 |---|---|---|
-| 主站、WebRTC 与部署工具 | `python script/setup/setup_as2.py webrtc` | Python 3.12 · `.venv-webrtc` |
-| DDS 数据服务与录包回放 | `python script/setup/setup_as2.py dds` | Python 3.10 · `.venv-dds310` |
-| 前端与浏览器测试工具 | `python script/setup/setup_as2.py ui` | Node.js 24 · [依赖锁定文件](requirements/node/package-lock.json) |
+| 主站、WebRTC 与部署工具 | `python scripts/setup/setup_as2.py webrtc` | Python 3.12 · `.venvs/webrtc` |
+| DDS 数据服务与录包回放 | `python scripts/setup/setup_as2.py dds` | Python 3.10 · `.venvs/dds310` |
+| 前端与浏览器测试工具 | `python scripts/setup/setup_as2.py ui` | Node.js 24 · [依赖锁定文件](dependencies/node/package-lock.json) |
 
-前端安装脚本在仓库根目录创建指向 `requirements/node/node_modules` 的目录链接。若根目录已存在独立的 `node_modules` 目录，安装前应将其移至仓库外备份。
+前端安装脚本在仓库根目录创建指向 `dependencies/node/node_modules` 的目录链接。若根目录已存在独立的 `node_modules` 目录，安装前应将其移至仓库外备份。
 
-设备连接参数保存在仓库根目录的 `.env` 文件中，配置项见[环境变量模板](requirements/environment/.env.example)。请勿将设备密钥、密码或私钥提交至版本库。
+设备连接参数保存在仓库根目录的 `.env` 文件中，配置项见[环境变量模板](dependencies/environment/.env.example)。请勿将设备密钥、密码或私钥提交至版本库。
 
 ## 启动
 
 ```powershell
-.\script\launch\start-as2.ps1
+.\scripts\launch\start-as2.ps1
 ```
 
-[启动脚本](script/launch/start-as2.ps1)依次构建前端、启动主站和 DDS 数据服务。服务启动后，访问[本地工作台](http://127.0.0.1:8765/)。在[服务状态](http://127.0.0.1:8765/health/services)中，`services.dds.available` 为 `true` 表示数据服务已就绪。
+[启动脚本](scripts/launch/start-as2.ps1)依次构建前端、启动主站和 DDS 数据服务。服务启动后，访问[本地工作台](http://127.0.0.1:8765/)。在[服务状态](http://127.0.0.1:8765/health/services)中，`services.dds.available` 为 `true` 表示数据服务已就绪。
 
 启动工作台不会自动连接设备、采集数据或发送运动指令。未连接真机时，可使用本地数据管理、回放和仿真功能。
 
@@ -62,10 +62,10 @@ python script/setup/setup_as2.py
 工作台的「机载管理」页面提供服务状态、版本差异和部署记录查询。以下命令提供相同的只读查询功能。后续部署示例使用本节定义的 PowerShell 变量。
 
 ```powershell
-$py = '.\.venv-webrtc\Scripts\python.exe'
-$orin = 'script/deployment/orin.py'
-$as2 = 'script/deployment/deploy-as2.py'
-$nav = 'script/deployment/deploy-navigation.py'
+$py = '.\.venvs\webrtc\Scripts\python.exe'
+$orin = 'scripts/deployment/orin.py'
+$as2 = 'scripts/deployment/deploy-as2.py'
+$nav = 'scripts/deployment/deploy-navigation.py'
 
 & $py $orin status
 & $py $orin diff slam
@@ -84,7 +84,7 @@ $nav = 'script/deployment/deploy-navigation.py'
 | WebRTC 数据传输 | `as2-storage.service`（用户级） | `storage-current` | `& $py $as2 install-storage` |
 | 独立采样与诊断工具 | 按需运行，无常驻服务 | `current` | `& $py $as2 install` |
 
-[建图发布清单](script/deployment/artifacts.py)与[导航发布清单](script/deployment/deploy-navigation.py)均包含 `fastlio.yaml`。导航发布包还包含 `ros2_ws` 中的共享算法。导航发布目录 `$release` 由[导航服务更新](#导航服务更新)中的打包命令生成。
+[建图发布清单](scripts/deployment/artifacts.py)与[导航发布清单](scripts/deployment/deploy-navigation.py)均包含 `fastlio.yaml`。导航发布包还包含 `shared` 中的共享算法。导航发布目录 `$release` 由[导航服务更新](#导航服务更新)中的打包命令生成。
 
 版本比对以工作区实际文件为准，包含尚未提交的修改。`match` 表示本地发布文件与机载安装目录中的文件是否一致，`active_match` 表示服务主进程的路径是否与当前安装版本一致。若无法确认运行版本，应结合服务日志进一步核实。
 
@@ -150,29 +150,32 @@ Get-Content (Join-Path $release 'SHA256SUMS')
 
 | 存储位置 | 用途 |
 |---|---|
-| 工作站 `as2-data/` | 默认资源目录。切换存储目录时，已有文件保留在原位置。 |
-| 工作站 `sensor-recordings/`、`sensor-maps/` | 分别存放录包与地图。资源库可继续读取这些目录中的已有数据。 |
+| 工作站 `data/` | 默认资源目录。升级旧工作区时，先停止服务，将原有的 `as2-data` 重命名为 `data`，或设置 `AS2_RESOURCE_HOME` 指向原目录。切换存储目录时，已有文件保留在原位置。 |
+| 工作站 `data/recordings/`、`data/maps/` | 分别存放原始录包和建图成果。 |
+| 工作站 `data/pointclouds/` | 机载同步的原始点云、配套轨迹和续传文件。 |
 | Orin `~/as2_platform/recordings/`、`maps/`、`logs/` | 分别存放原始录包、地图和日志，独立于服务发布目录。 |
 
-主站与 DDS 数据服务的默认端口分别为 `8765` 和 `8780`。端口、WSL 发行版及地图路径见[运行配置](backend/runtime/config/runtime_config.py)。资源目录设置见[存储配置](backend/data/library/resource_store.py)，数据导入、同步与备份见[数据管理指南](docs/guides/data-center.md)。
+主站与 DDS 数据服务的默认端口分别为 `8765` 和 `8780`。端口、WSL 发行版及地图路径见[运行配置](workstation/runtime/config/runtime_config.py)。资源目录设置见[存储配置](workstation/data/library/resource_store.py)，数据导入、同步与备份见[数据管理指南](docs/guides/data-center.md)。
 
 ## 仿真与可选组件
 
+[仿真长期目标](docs/simulation/README.md)
+
 | 组件 | 安装与配置 |
 |---|---|
-| 工作站点云处理与地面估计 | 执行 `python script/setup/setup-pcl.py`。编译条件见[验证环境](docs/development/testing.md)。 |
-| MuJoCo 与 PiPER | 执行 `python script/setup/setup_as2.py sim` 安装依赖，再执行 `.\.venv-sim\Scripts\python.exe script/setup/setup-as2-sim.py --fetch` 获取模型。详见[全身仿真](docs/simulation/whole-body.md)。 |
-| 仿真导航与矿井场景 | 按 [ROS 2 环境配置](docs/simulation/ros2-offline.md)准备 WSL2。矿井场景导入还需执行 `python script/setup/setup_as2.py scenes`。详见[仿真导航](docs/simulation/simulation-navigation.md)。 |
+| 工作站点云处理与地面估计 | 执行 `python scripts/setup/setup-pcl.py`。编译条件见[验证环境](docs/development/testing.md)。 |
+| MuJoCo 与 PiPER | 执行 `python scripts/setup/setup_as2.py sim` 安装依赖，再执行 `.\.venvs\sim\Scripts\python.exe scripts/setup/setup-as2-sim.py --fetch` 获取模型。详见[全身仿真](docs/simulation/whole-body.md)。 |
+| 仿真导航与矿井场景 | 按 [ROS 2 环境配置](docs/simulation/ros2-offline.md)准备 WSL2。矿井场景导入还需执行 `python scripts/setup/setup_as2.py scenes`。详见[仿真导航](docs/simulation/simulation-navigation.md)。 |
 | macOS 独立点云工具 | 安装与使用方法见[独立工具指南](docs/guides/standalone-tools.md)。 |
 
 ## 本地开发与验证
 
 | 开发任务 | 命令 | 说明 |
 |---|---|---|
-| 前端热更新 | `npm --prefix requirements/node run dev` | 启动工作台后执行，访问 [Vite 开发页面](http://127.0.0.1:5173/)。开发代理会转发控制请求，调试界面时应断开真机连接。 |
-| 前端构建 | `npm --prefix requirements/node run build` | 生成工作台静态资源和独立导出查看器。 |
-| 前端测试 | `npm --prefix requirements/node test` | 执行[前端测试用例](tests/frontend/)。 |
-| 离线回归 | `python script/verification/verify-offline.py` | 环境要求及 `--ros`、`--bags`、`--browser` 选项见[离线验证](docs/development/testing.md)。 |
+| 前端热更新 | `npm --prefix dependencies/node run dev` | 启动工作台后执行，访问 [Vite 开发页面](http://127.0.0.1:5173/)。开发代理会转发控制请求，调试界面时应断开真机连接。 |
+| 前端构建 | `npm --prefix dependencies/node run build` | 生成工作台静态资源和独立导出查看器。 |
+| 前端测试 | `npm --prefix dependencies/node test` | 执行[前端测试用例](tests/frontend/)。 |
+| 离线回归 | `python scripts/verification/verify-offline.py` | 环境要求及 `--ros`、`--bags`、`--browser` 选项见[离线验证](docs/development/testing.md)。 |
 
 ## 源码导航
 
@@ -180,40 +183,41 @@ Get-Content (Join-Path $release 'SHA256SUMS')
 
 | 模块 | 前端 | 工作站端 | 机载端 |
 |---|---|---|---|
-| 公共通信 | [frontend/communication](frontend/communication/) | [backend/communication](backend/communication/) | [onboard/communication](onboard/communication/) |
-| 运动控制 | [frontend/control](frontend/control/) | [backend/control](backend/control/) | [onboard/control](onboard/control/) |
-| 环境感知 | [frontend/perception](frontend/perception/) | [backend/perception](backend/perception/) | [onboard/perception](onboard/perception/) |
-| 建图定位 | [frontend/mapping](frontend/mapping/) | [backend/mapping](backend/mapping/) | [onboard/mapping](onboard/mapping/) |
-| 自主导航 | [frontend/navigation](frontend/navigation/) | [backend/navigation](backend/navigation/) | [onboard/navigation](onboard/navigation/) |
-| 数据管理 | [frontend/data](frontend/data/) | [backend/data](backend/data/) | [onboard/data](onboard/data/) |
-| 仿真系统 | [frontend/simulation](frontend/simulation/) | [backend/simulation](backend/simulation/) | — |
+| 公共通信 | [frontend/communication](frontend/communication/) | [workstation/communication](workstation/communication/) | [onboard/communication](onboard/communication/) |
+| 运动控制 | [frontend/control](frontend/control/) | [workstation/control](workstation/control/) | [onboard/control](onboard/control/) |
+| 环境感知 | [frontend/perception](frontend/perception/) | [workstation/perception](workstation/perception/) | [onboard/perception](onboard/perception/) |
+| 建图定位 | [frontend/mapping](frontend/mapping/) | [workstation/mapping](workstation/mapping/) | [onboard/mapping](onboard/mapping/) |
+| 自主导航 | [frontend/navigation](frontend/navigation/) | [workstation/navigation](workstation/navigation/) | [onboard/navigation](onboard/navigation/) |
+| 数据管理 | [frontend/data](frontend/data/) | [workstation/data](workstation/data/) | [onboard/data](onboard/data/) |
+| 仿真系统 | [frontend/simulation](frontend/simulation/) | [workstation/simulation](workstation/simulation/) | — |
 
-自主导航共用地图、选点、巡检编辑和进度显示。真机与仿真分别管理授权和执行状态。跨端共用的[定位、感知与控制算法](ros2_ws/src/as2_localization/as2_localization/)由 ROS 工作区维护，调用关系见[开发索引](docs/development/development.md)。
+自主导航共用地图、选点、巡检编辑和进度显示。真机与仿真分别管理授权和执行状态。跨端共用的[定位、感知与控制算法](shared/)由共享模块维护，调用关系见[开发索引](docs/development/development.md)。
 
 <details>
 <summary>模块目录与工程资源</summary>
 
-| 模块 | [前端](frontend/) | [工作站端](backend/) | [机载端](onboard/) |
+| 模块 | [前端](frontend/) | [工作站端](workstation/) | [机载端](onboard/) |
 |---|---|---|---|
-| 公共通信 | [直接查看源码](frontend/communication/) | [audio](backend/communication/audio/) · [dds](backend/communication/dds/) · [http](backend/communication/http/) · [ros](backend/communication/ros/) · [webrtc](backend/communication/webrtc/) | [直接查看源码](onboard/communication/) |
-| 运动控制 | [drive](frontend/control/drive/) · [input](frontend/control/input/) | [safety](backend/control/safety/) · [sport](backend/control/sport/) · [teleop](backend/control/teleop/) | [直接查看源码](onboard/control/) |
-| 环境感知 | [cloud](frontend/perception/cloud/) · [diagnostics](frontend/perception/diagnostics/) | [camera](backend/perception/camera/) · [lidar](backend/perception/lidar/) · [state](backend/perception/state/) | [body](onboard/perception/body/) · [lidar](onboard/perception/lidar/) |
-| 建图定位 | [viewer](frontend/mapping/viewer/) · [workspace](frontend/mapping/workspace/) | [capture](backend/mapping/capture/) · [grid](backend/mapping/grid/) · [jobs](backend/mapping/jobs/) · [registration](backend/mapping/registration/) | [fastlio](onboard/mapping/fastlio/) · [localization](onboard/mapping/localization/) · [preview](onboard/mapping/preview/) |
-| 自主导航 | [map](frontend/navigation/map/) · [mission](frontend/navigation/mission/) · [patrol](frontend/navigation/patrol/) | [mission](backend/navigation/mission/) · [patrol](backend/navigation/patrol/) | [config](onboard/navigation/config/) · [mission](onboard/navigation/mission/) · [stack](onboard/navigation/stack/) |
-| 数据管理 | [capture](frontend/data/capture/) · [library](frontend/data/library/) · [replay](frontend/data/replay/) | [capture](backend/data/capture/) · [library](backend/data/library/) · [quality](backend/data/quality/) · [replay](backend/data/replay/) | [直接查看源码](onboard/data/) |
-| 仿真系统 | [evaluation](frontend/simulation/evaluation/) · [scenes](frontend/simulation/scenes/) · [session](frontend/simulation/session/) | [evaluation](backend/simulation/evaluation/) · [navigation](backend/simulation/navigation/) · [runtime](backend/simulation/runtime/) · [scenes](backend/simulation/scenes/) | — |
+| 公共通信 | [直接查看源码](frontend/communication/) | [audio](workstation/communication/audio/) · [dds](workstation/communication/dds/) · [http](workstation/communication/http/) · [ros](workstation/communication/ros/) · [webrtc](workstation/communication/webrtc/) | [直接查看源码](onboard/communication/) |
+| 运动控制 | [drive](frontend/control/drive/) · [input](frontend/control/input/) | [safety](workstation/control/safety/) · [sport](workstation/control/sport/) · [teleop](workstation/control/teleop/) | [直接查看源码](onboard/control/) |
+| 环境感知 | [cloud](frontend/perception/cloud/) · [diagnostics](frontend/perception/diagnostics/) | [camera](workstation/perception/camera/) · [lidar](workstation/perception/lidar/) · [state](workstation/perception/state/) | [body](onboard/perception/body/) · [lidar](onboard/perception/lidar/) |
+| 建图定位 | [viewer](frontend/mapping/viewer/) · [workspace](frontend/mapping/workspace/) | [capture](workstation/mapping/capture/) · [grid](workstation/mapping/grid/) · [jobs](workstation/mapping/jobs/) · [registration](workstation/mapping/registration/) | [fastlio](onboard/mapping/fastlio/) · [localization](onboard/mapping/localization/) · [preview](onboard/mapping/preview/) |
+| 自主导航 | [map](frontend/navigation/map/) · [mission](frontend/navigation/mission/) · [patrol](frontend/navigation/patrol/) | [mission](workstation/navigation/mission/) · [patrol](workstation/navigation/patrol/) | [config](onboard/navigation/config/) · [mission](onboard/navigation/mission/) · [stack](onboard/navigation/stack/) |
+| 数据管理 | [capture](frontend/data/capture/) · [library](frontend/data/library/) · [replay](frontend/data/replay/) | [capture](workstation/data/capture/) · [library](workstation/data/library/) · [quality](workstation/data/quality/) · [replay](workstation/data/replay/) | [直接查看源码](onboard/data/) |
+| 仿真系统 | [evaluation](frontend/simulation/evaluation/) · [scenes](frontend/simulation/scenes/) · [session](frontend/simulation/session/) | [evaluation](workstation/simulation/evaluation/) · [navigation](workstation/simulation/navigation/) · [runtime](workstation/simulation/runtime/) · [scenes](workstation/simulation/scenes/) | — |
 
-WebRTC 信令与 SDK 在 [communication/webrtc](backend/communication/webrtc/)，运动指令在 [control/sport](backend/control/sport/)。
+WebRTC 信令与 SDK 在 [communication/webrtc](workstation/communication/webrtc/)，运动指令在 [control/sport](workstation/control/sport/)。
 
 | 其他目录 | 用途与入口 |
 |---|---|
 | 前端应用 | [应用入口](frontend/app/) · [页面](frontend/entries/) · [构建](frontend/build/) · [测试](tests/frontend/) · [共用组件、渲染与样式](frontend/shared/) |
-| 工作站端服务 | [服务入口](backend/app/) · [运行配置与子进程](backend/runtime/) · [静态资源](backend/assets/) |
+| 工作站端服务 | [服务入口](workstation/app/) · [运行配置与子进程](workstation/runtime/) · [静态资源](workstation/assets/) |
 | 机载支持 | [部署](onboard/deployment/) · [实验](onboard/experiments/) |
-| [ros2_ws/](ros2_ws/) | [bench](ros2_ws/bench/) · [build](ros2_ws/build/) · [experiments](ros2_ws/experiments/) · [include](ros2_ws/include/) · [src](ros2_ws/src/) |
-| [script/](script/) | [communication](script/communication/) · [data](script/data/) · [deployment](script/deployment/) · [launch](script/launch/) · [mapping](script/mapping/) · [setup](script/setup/) · [simulation](script/simulation/) · [verification](script/verification/) |
-| [tests/](tests/) | [backend](tests/backend/) · [browser](tests/browser/) · [fixtures](tests/fixtures/) · [frontend](tests/frontend/) · [onboard](tests/onboard/) · [simulation](tests/simulation/) |
+| [shared/](shared/) | 机体参数、定位、雷达投影、避障和建图的共用实现 |
+| [simulation/](simulation/) | [bench](simulation/bench/) · [build](simulation/build/) · [experiments](simulation/experiments/) · [include](simulation/include/) · [src](simulation/src/) |
+| [scripts/](scripts/) | [communication](scripts/communication/) · [data](scripts/data/) · [deployment](scripts/deployment/) · [launch](scripts/launch/) · [mapping](scripts/mapping/) · [setup](scripts/setup/) · [simulation](scripts/simulation/) · [verification](scripts/verification/) |
+| [tests/](tests/) | [workstation](tests/workstation/) · [browser](tests/browser/) · [fixtures](tests/fixtures/) · [frontend](tests/frontend/) · [onboard](tests/onboard/) · [simulation](tests/simulation/) |
 | [docs/](docs/) | [architecture](docs/architecture/) · [deployment](docs/deployment/) · [development](docs/development/) · [guides](docs/guides/) · [navigation](docs/navigation/) · [sensors](docs/sensors/) · [simulation](docs/simulation/) |
-| [requirements/](requirements/) | [Python](requirements/python/) · [Node.js](requirements/node/) · [环境模板](requirements/environment/) |
+| [dependencies/](dependencies/) | [Python](dependencies/python/) · [Node.js](dependencies/node/) · [环境模板](dependencies/environment/) |
 
 </details>

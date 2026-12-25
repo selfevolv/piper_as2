@@ -1,4 +1,5 @@
 export const arena={id:'arena',name:'室内实验场'}
+export const gridResolution=res=>res>0?+(res*100).toFixed(2)+' cm / 格':''
 // MuJoCo uses the range limit as the sentinel for a beam without a return.
 export const laserHit=r=>r>=.08&&r<15
 

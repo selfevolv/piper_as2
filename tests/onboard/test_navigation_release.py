@@ -11,11 +11,36 @@ from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
-spec=importlib.util.spec_from_file_location('deployment_navigation',Path(__file__).parents[2]/'script/deployment/deploy-navigation.py')
+spec=importlib.util.spec_from_file_location('deployment_navigation',Path(__file__).parents[2]/'scripts/deployment/deploy-navigation.py')
 m=importlib.util.module_from_spec(spec);spec.loader.exec_module(m)
 
 
 class ReleaseTests(unittest.TestCase):
+    def test_lifecycle_release_refreshes_both_ends_of_private_protocols(self):
+        with TemporaryDirectory() as folder:
+            root = Path(folder)
+            old = root/'old'
+            old.write_bytes(b'old')
+            inputs = root/'inputs.json'
+            pinned = ['cmu_live', 'libas2_scan.so', 'scan_planner_node', 'closed_loop_controller',
+                      'planner.yaml', 'controllers.yaml', 'nav_scan.py', 'nav_drive.py',
+                      'nav_boundary.py', 'navigation.py', 'nav_stack.py', 'verify-navigation.sh',
+                      'libscan_planner_msgs__rosidl_typesupport_cpp.so',
+                      'libscan_planner_msgs__rosidl_typesupport_introspection_cpp.so']
+            inputs.write_text(json.dumps({name:str(old) for name in pinned}))
+            with self.assertRaisesRegex(ValueError, 'rosidl_generator_c'):
+                m.prepare(root, inputs, lifecycle=True)
+            pinned.append('libscan_planner_msgs__rosidl_generator_c.so')
+            inputs.write_text(json.dumps({name:str(old) for name in pinned}))
+            release = m.prepare(root, inputs, lifecycle=True)
+            self.assertNotEqual((release/'verify-navigation.sh').read_bytes(), b'old')
+            for name in pinned:
+                if name.endswith('.py') and name != 'nav_scan.py':
+                    self.assertNotEqual((release/name).read_bytes(), b'old')
+            self.assertEqual((release/'nav_scan.py').read_bytes(), b'old')
+            self.assertTrue((release/'nav_scan_transport.py').is_file())
+            self.assertEqual((release/'planner.yaml').read_bytes(), b'old')
+
     def test_prepare_is_reproducible_detects_tamper_and_keeps_source_exact(self):
         with TemporaryDirectory() as folder:
             root=Path(folder);source=root/'baseline.py';source.write_bytes(b'# exact\r\n')
@@ -42,7 +67,7 @@ class ReleaseTests(unittest.TestCase):
                 if src != 'cmu_live':
                     self.assertEqual((package / Path(src).name).read_bytes(), (m.ONBOARD / src).read_bytes())
             for name in m.SHARED_FILES:
-                self.assertEqual((package / name).read_bytes(), (m.ROS_PACKAGE / name).read_bytes())
+                self.assertEqual((package / name).read_bytes(), (m.SHARED_DIR / name).read_bytes())
             self.assertEqual((package / 'cmu_live').read_bytes(), binary.read_bytes())
 
     def test_missing_inputs_fail_without_network(self):
@@ -71,6 +96,7 @@ class ReleaseTests(unittest.TestCase):
                 (release/'activate-navigation.sh').write_bytes(source.read_bytes())
                 (release/'verify-navigation.sh').write_text('exit 0\n')
                 (release/'as2-navigation.service').write_text('new unit')
+                (release/'as2-lifecycle.service').write_text('supervisor')
                 (platform/'navigation-current').symlink_to(previous.name)
                 units=root/'.config/systemd/user';units.mkdir(parents=True)
                 unit=units/'as2-navigation.service';unit.write_text('actual edited installed unit')
@@ -89,6 +115,7 @@ class ReleaseTests(unittest.TestCase):
                 self.assertEqual(os.readlink(platform/'navigation-current'),previous.name)
                 self.assertEqual(unit.read_text(),'actual edited installed unit')
                 self.assertFalse(unit.is_symlink())
+                self.assertFalse(os.path.lexists(units/'as2-lifecycle.service'))
 
 
 class LaunchTests(unittest.TestCase):
@@ -109,7 +136,7 @@ class LaunchTests(unittest.TestCase):
         root=Path(nav_launch.__file__).parents[1]/'config'
         manifest=json.loads((root/'configuration.json').read_bytes())
         nav_launch.verified_parameters(root/'navigation.yaml')
-        for path in (root/'navigation.yaml', root.parents[1]/'mapping/fastlio/fastlio.yaml', m.ROS_PACKAGE/'scan_projection.py'):
+        for path in (root/'navigation.yaml', root.parents[1]/'mapping/fastlio/fastlio.yaml', m.SHARED_DIR/'scan_projection.py'):
             self.assertEqual(hashlib.sha256(path.read_bytes()).hexdigest(), manifest[path.stem+'_sha256'])
 
     def test_cmu_sources_accept_transformed_virtual_scan_height(self):

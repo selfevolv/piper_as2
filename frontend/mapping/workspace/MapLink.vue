@@ -1,4 +1,5 @@
 <script setup>
+import Button from '../../shared/ui/Button.vue'
 import {computed,inject} from 'vue'
 import {patrolMap,patrolGrid} from '../../app/workspaceRoutes.js'
 import {SvgIcon} from '../../app/workspace.js'
@@ -17,7 +18,7 @@ function openScene(){
 
 <template>
   <span class="mapLinkReason" v-if="reason">{{ reason }}</span>
-  <button v-else-if="item.mode==='slam'" class="mapLink" @click="openScene"><SvgIcon name="trail"/>在仿真导航中打开</button>
+  <Button variant="ghost" size="sm" v-else-if="item.mode==='slam'" class="mapLink" @click="openScene"><SvgIcon name="trail"/>在仿真导航中打开</Button>
   <a v-else-if="patrolGrid(item)"
      class="mapLink" :href="patrolMap(bench.links,item.id)"><SvgIcon name="trail"/>在机载巡检中打开</a>
 </template>

@@ -4,15 +4,15 @@
 
 ```powershell
 $env:PYTHONPATH="web"
-.venv-sim/Scripts/python.exe script/setup/setup-as2-sim.py --fetch
-.venv-sim/Scripts/python.exe -m simulation.piper_model
-.venv-sim/Scripts/python.exe -m unittest discover -s tests/simulation -p test_whole_body.py -v
-.venv-sim/Scripts/python.exe -m unittest discover -s tests/simulation -p test_manipulation.py -v
+.venvs/sim/Scripts/python.exe scripts/setup/setup-as2-sim.py --fetch
+.venvs/sim/Scripts/python.exe -m simulation.piper_model
+.venvs/sim/Scripts/python.exe -m unittest discover -s tests/simulation -p test_whole_body.py -v
+.venvs/sim/Scripts/python.exe -m unittest discover -s tests/simulation -p test_manipulation.py -v
 ```
 
 ## 模型与坐标
 
-- [Unitree AS2](https://github.com/unitreerobotics/unitree_ros/tree/42af0795621533717003885bdcbe1c88266a1ce4/robots/as2_description) 沿用项目模型与许可证。[AgileX PiPER ROS](https://github.com/agilexrobotics/piper_ros/tree/ac41fcbcdda598f01b51cf6175ed9a24d0dacadc/src/piper_description) 使用 MIT 许可。缓存含原始 LICENSE、piper_description.urdf 与 10 个 STL，版本和摘要见 backend/simulation/scenes/piper-model.json。两套资产均有 base_link.STL，加载时须区分路径。
+- [Unitree AS2](https://github.com/unitreerobotics/unitree_ros/tree/42af0795621533717003885bdcbe1c88266a1ce4/robots/as2_description) 沿用项目模型与许可证。[AgileX PiPER ROS](https://github.com/agilexrobotics/piper_ros/tree/ac41fcbcdda598f01b51cf6175ed9a24d0dacadc/src/piper_description) 使用 MIT 许可。缓存含原始 LICENSE、piper_description.urdf 与 10 个 STL，版本和摘要见 workstation/simulation/scenes/piper-model.json。两套资产均有 base_link.STL，加载时须区分路径。
 - attach 读取 URDF 的质量、惯性张量、关节原点、轴、限位和力度上限。URDF 的 base_link 映射为 piper_base_link。joint1 至 joint6 以弧度计。两指以米表示正向半开度，URDF joint8 需取反。end_effector 在 gripper_base 的 +Z 方向 125.8 mm 处，指尖再伸出 10 mm，夹持沿 Y 轴。两指各使用三块分段碰撞体近似网格。其余机械臂碰撞使用 STL 凸包。
 - **待标定** ∙ 在 AS2 base_link 下，机械臂安装原点暂设 (105, 0, 115) mm，雷达和相机代理暂设 (−170, 0, 140) 和 (295, 0, 20) mm，均与机身同向。代理只提供碰撞几何，未加入额外质量。需要实测传感器光轴、支架、负载和 TCP 外参。仿真使用理想重力补偿、位置伺服、指面摩擦系数 1.3，未校准电机响应或指垫材料。
 - 回归通过 MuJoCo 原生 URDF 解析器独立核对 10 组随机关节姿态下 8 个连杆的位姿。固定基座接触测试仅固定 AS2，立方体自由运动，双指以位置伺服夹起 50 g 方块、抬升超过 50 mm 并松开。此测试使用已知初态。独立模型测试不发布 TF。运行中 TF 的发布和回查见[跨工位验证](ros2-offline.md)。

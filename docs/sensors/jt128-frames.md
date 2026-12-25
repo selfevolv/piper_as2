@@ -7,9 +7,9 @@
 使用已停止写入的单文件 SQLite rosbag，要求一个 hesai_lidar 点云话题和一个同帧 IMU 话题。以下例子复现历史机载配置。换设备时应使用对应的实际参数，顺序为 x y z qx qy qz qw。
 
 ```powershell
-$bag = 'as2-data/recordings/as2-20261217T121602-119021Z/record-c1cb0fde19f1_0.db3'
+$bag = 'data/recordings/as2-20261217T121602-119021Z/record-c1cb0fde19f1_0.db3'
 $mount = @(0.3, 0, 0.4, 0.5063442767094463, 0.5439482558823169, 0.45518898979092426, 0.49044750171582185)
-.venv-dds310\Scripts\python.exe -B script/verification/check-jt128-frames.py $bag --mount @mount --offset 0
+.venvs\dds310\Scripts\python.exe -B scripts/verification/check-jt128-frames.py $bag --mount @mount --offset 0
 ```
 
 偏移以录包接收时间计，段内检查使用传感器时间。工具对比首 20、100 个样本与随后 300 个样本的重力方向。20 仅为短窗对照，不代表机载每次冻结时的采样数。按 100 点分窗，要求连续正间隔小于 10 ms、角速度 RMS 小于 0.01 rad/s、去均值加速度 RMS 小于 0.06 m/s²、均值模长与标准重力相差小于 0.2 m/s²。这些是本机样本的实验筛选值。机载仅记录质量，保留首个有效里程计触发的参考冻结方式，不会因判定为非静止而禁止导航或在运行中更改 TF。

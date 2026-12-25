@@ -169,7 +169,7 @@ class FakeAS2:
 
 @contextmanager
 def webrtc_imports():
-    web = str(Path(__file__).resolve().parents[2] / "backend")
+    web = str(Path(__file__).resolve().parents[2] / "workstation")
     if web not in sys.path:
         sys.path.insert(0, web)
     try:
@@ -186,7 +186,7 @@ def require_dds():
     root = Path(__file__).resolve().parents[2]
     try:
         if version("cyclonedds") == "0.10.2" and (root / ".cache/sdk2py").exists():
-            web = str(root / "backend")
+            web = str(root / "workstation")
             if web not in sys.path:
                 sys.path.insert(0, web)
             return root

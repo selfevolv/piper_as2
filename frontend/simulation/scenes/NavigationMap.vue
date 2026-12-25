@@ -1,6 +1,7 @@
 <script setup>
 import {computed,ref,shallowRef,watch} from 'vue'
 import {sensorRequest} from '../../app/workspace.js'
+import {gridResolution} from './scenes.js'
 
 import MapChoice from '../../mapping/workspace/MapChoice.vue'
 
@@ -30,7 +31,7 @@ const date=new Intl.DateTimeFormat('zh-CN',{year:'numeric',month:'2-digit',day:'
 function details(item){
   const res=item.resolution??(item.mapId===props.version?props.resolution:null)
   const code=item.mapId.slice(0,7)
-  return [item.created&&date.format(item.created),item.algorithm||'算法未记录',res>0&&+(res*100).toFixed(2)+' cm / 格',
+  return [item.created&&date.format(item.created),item.algorithm||'算法未记录',gridResolution(res),
     !item.name?.endsWith(code)&&code,item.saved===false&&'未保存'].filter(Boolean).join(' · ')
 }
 let revision=0

@@ -1,5 +1,7 @@
 <script setup>
-import {SvgIcon} from '../../app/workspace.js'
+import Button from '../ui/Button.vue'
+
+import {X} from '@lucide/vue'
 
 defineProps({title:{type:String,required:true},closeLabel:{type:String,default:'关闭'},busy:Boolean})
 defineEmits(['close'])
@@ -9,7 +11,7 @@ defineEmits(['close'])
   <div class="ws-heading">
     <h2>{{ title }}</h2>
     <slot/>
-    <button type="button" class="ws-tool" :title="closeLabel" :aria-label="closeLabel" :disabled="busy"
-            @click="$emit('close')"><SvgIcon name="close" :size="18"/></button>
+    <Button variant="ghost" size="icon-sm" type="button" class="ws-tool" :title="closeLabel" :aria-label="closeLabel" :disabled="busy"
+            @click="$emit('close')"><X/></Button>
   </div>
 </template>

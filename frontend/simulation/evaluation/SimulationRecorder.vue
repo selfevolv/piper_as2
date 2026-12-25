@@ -1,4 +1,5 @@
 <script setup>
+import Button from '../../shared/ui/Button.vue'
 import {computed, onBeforeUnmount, ref, shallowRef, watch} from 'vue'
 import {useEventListener, useTimeoutFn} from '@vueuse/core'
 
@@ -128,10 +129,10 @@ defineExpose({active,start,stop,summary})
     <option :value="false">标准录制</option>
     <option :value="true">完整录制</option>
   </select>
-  <button v-if="!capture" id="capture" :class="{on:active}" :disabled="!active&&!available" @click="active?stop():start()"
+  <Button variant="outline" size="sm" v-if="!capture" id="capture" :class="{on:active}" :disabled="!active&&!available" @click="active?stop():start()"
           title="结束后保存到数据">
     <span id="captureLabel">{{ !active?'开始录制':mode==='mujoco'?'停止录制':'结束录制 · '+duration.toFixed(1)+' s' }}</span>
-  </button>
+  </Button>
   <Teleport to="body"><div v-if="message" class="archiveTip" :class="{surveyTip:capture}" role="status">{{message}}</div></Teleport>
 </template>
 

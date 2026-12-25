@@ -68,12 +68,16 @@ class Terrain:
 
 
 def navigation_scan(points, transform):
+    return scan_and_cloud(points, transform)[0]
+
+
+def scan_and_cloud(points, transform):
     if __package__:
-        from ros2_ws.src.as2_localization.as2_localization.scan_projection import project
+        from shared.scan_projection import project_with_cloud
     else:
-        from scan_projection import project
-    return project(points, transform, height=(.065, .62), distance=(.08, 15.),
-                   self_box=(-.04, -.04, .04, .04), bins=180)
+        from scan_projection import project_with_cloud
+    return project_with_cloud(points, transform, height=(.065, .62), distance=(.08, 15.),
+                              self_box=(-.04, -.04, .04, .04), bins=180)
 
 
 class FactoryReader:
@@ -149,7 +153,14 @@ def serve():
     rclpy.init()
     node = rclpy.create_node('as2_nav_terrain' if native else 'as2_nav_cmu')
     buffer = Buffer()
-    _listener = TransformListener(buffer, node)
+    class ScanListener(TransformListener):
+        def callback(self, data):
+            super().callback(data)
+            # Retry in the executor, outside TF ingestion. The existing
+            # exact-time and joint checks still decide when a scan is ready.
+            if scans and any(t.child_frame_id in ('base_footprint', 'body') for t in data.transforms):
+                scan_ready.trigger()
+
     tf = TransformBroadcaster(node)
     if native:
         display_pub = node.create_publisher(PointCloud2, '/as2_nav/display_cloud', qos_profile_sensor_data)
@@ -183,13 +194,6 @@ def serve():
             return
         p, q = odom.pose.pose.position, odom.pose.pose.orientation
         pose = rigid([p.x, p.y, p.z, q.x, q.y, q.z, q.w])
-        try:
-            level = buffer.lookup_transform('lidar_odom', parent, Time()).transform
-            t, r = level.translation, level.rotation
-            pose = rigid([t.x, t.y, t.z, r.x, r.y, r.z, r.w]) @ pose
-        except Exception as exc:
-            error = 'Waiting for measured gravity reference: ' + str(exc)
-            return
         points = read_points_numpy(cloud, field_names=('x', 'y', 'z'), skip_nans=False)
         if not len(points) or not np.isfinite(points).all():
             error = 'Invalid measured deskewed cloud'
@@ -198,6 +202,17 @@ def serve():
         source_ns = nanoseconds(reference.time_ref if factory else stamp)
         if native:
             scans.append((stamp, points, source_ns))
+            scan_ready.trigger()
+            return
+
+        # Only the legacy terrain worker needs this pose. Native scans
+        # use the timestamped body transform in process_scans.
+        try:
+            level = buffer.lookup_transform('lidar_odom', parent, Time()).transform
+            t, r = level.translation, level.rotation
+            pose = rigid([t.x, t.y, t.z, r.x, r.y, r.z, r.w]) @ pose
+        except Exception as exc:
+            error = 'Waiting for measured gravity reference: ' + str(exc)
             return
 
         def compute():
@@ -297,13 +312,13 @@ def serve():
             msg.info.height = msg.info.width = 128
             msg.info.origin.position.x = msg.info.origin.position.y = -3.2  # Exact validated JT128 origin
             msg.info.origin.orientation.w = 1.
-            msg.data = grid.ravel().tolist()
+            msg.data = array('b', grid.tobytes())
             grid_pub.publish(msg)
             scene = UInt8MultiArray()
             scene.data = array('B', struct.pack('<4sq', b'AS31', local_ns) +
                                grid.tobytes() + volume)
             scene_pub.publish(scene)
-            msg.data = blockers.ravel().tolist()
+            msg.data = array('b', blockers.tobytes())
             blockers_pub.publish(msg)
             terrain.frames += 1
             map_stats.update(sourceStamp=ns, jointSpanMs=span)
@@ -338,7 +353,7 @@ def serve():
             return
 
     def update():
-        nonlocal pending, error, joint_status, factory_stamp
+        nonlocal pending, error
         if joint_filter is not None:
             joint_filter.drain()
         if native:
@@ -364,6 +379,15 @@ def serve():
                 error = str(exc)
         if reader is not None:
             receive_factory()
+        process_scans()
+        status.publish(String(data=json.dumps(dict(processId=os.getpid(), frames=terrain.frames, error=map_error or error, joints=joint_status,
+                                                  terrain=map_stats, scanStamp=planner.published_stamp if planner else None,
+                                                  source=source, odometry='robot_pose' if factory else 'fastlio',
+                                                  factoryStamp=factory_stamp))))
+
+    def process_scans():
+        nonlocal error, joint_status, factory_stamp
+        submitted = False
         # The EKF can publish TF after the corresponding cloud. Never project
         # using a different timestamp or block the executor that receives TF.
         while scans:
@@ -385,7 +409,7 @@ def serve():
                 if joint_filter is not None:
                     filtered, joint_status = joint_filter.filter(filtered, source_ns)
                     joint_status['stamp'] = scan_ns
-                values = navigation_scan(filtered, calibrated)
+                values, xyz = scan_and_cloud(filtered, calibrated)
                 msg = LaserScan()
                 msg.header = Header(stamp=stamp, frame_id='base_footprint')
                 for name, value in values.items():
@@ -394,23 +418,32 @@ def serve():
                 error = ''
                 if native and joint_status.get('active') and (planner or display_pub.get_subscription_count()):
                     try:
-                        xyz = filtered @ calibrated[:3, :3].T + calibrated[:3, 3]
                         if planner:
                             planner.latest = stamp, xyz
+                            submitted = True
                         if display_pub.get_subscription_count():
                             display_pub.publish(create_cloud_xyz32(msg.header, xyz.astype(np.float32)))
                     except Exception as exc:
                         node.get_logger().warning(f'Display cloud: {exc}', throttle_duration_sec=10.)
             except Exception as exc:
                 error = str(exc)
-        status.publish(String(data=json.dumps(dict(frames=terrain.frames, error=map_error or error, joints=joint_status,
-                                                  terrain=map_stats,
-                                                  source=source, odometry='robot_pose' if factory else 'fastlio',
-                                                  factoryStamp=factory_stamp))))
+        if submitted:
+            planner.pump()
+
+    def on_scan_ready():
+        # Run outside the synchronizer lock. If joints are still arriving,
+        # leave this batch for the regular update instead of filtering early.
+        if scans:
+            joint_filter.drain()
+            if joint_filter.samples and joint_filter.samples[-1][0] >= scans[-1][2]:
+                process_scans()
 
     planner = None
+    if native:
+        scan_ready = node.create_guard_condition(on_scan_ready)
+    _listener = (ScanListener if native else TransformListener)(buffer, node)
     if native and (directory/'libas2_scan.so').is_file():
-        from nav_scan import Scan
+        from nav_scan_transport import Scan
         planner = Scan(node, buffer)
         node.create_timer(.02, planner.pump)
     _timer = node.create_timer(.02, update)

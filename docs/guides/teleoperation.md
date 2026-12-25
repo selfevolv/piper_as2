@@ -102,7 +102,7 @@
 
 ## 宇树远程连接
 
-在项目根目录的本机 `.env` 中追加 [.env.example](../../requirements/environment/.env.example) 的三个键。保留现有局域网配置。将 `UNITREE_CLOUD_REGION` 设为账号所在服务区 `cn` 或 `global`，在本机填写 `UNITREE_CLOUD_EMAIL` 和 `UNITREE_CLOUD_PASSWORD`。不要提交或分享该文件。
+在项目根目录的本机 `.env` 中追加 [.env.example](../../dependencies/environment/.env.example) 的三个键。保留现有局域网配置。将 `UNITREE_CLOUD_REGION` 设为账号所在服务区 `cn` 或 `global`，在本机填写 `UNITREE_CLOUD_EMAIL` 和 `UNITREE_CLOUD_PASSWORD`。不要提交或分享该文件。
 
 打开设备连接弹窗，选择「远程连接」。网页读取区域、脱敏邮箱和配置状态。只有点击「连接设备」才从后端重新读取凭据、登录和查询设备。单台自动选择，多台手选。未配置时可手填，临时账号只用于本次请求。配置文件中的密码不会发送到网页。仅在可信本机使用。
 

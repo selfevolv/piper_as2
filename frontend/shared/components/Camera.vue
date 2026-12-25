@@ -1,4 +1,5 @@
 <script setup>
+import {Video} from '@lucide/vue'
 import {ref, onMounted, onBeforeUnmount, useTemplateRef} from 'vue'
 import {useEventListener} from '@vueuse/core'
 
@@ -66,7 +67,12 @@ onBeforeUnmount(stop)
     <span class="pill" id="camera-status" role="status" :data-state="state">{{ status }}</span>
   </div>
   <div class="camera-preview">
+    <div v-if="!visible" class="empty"><Video :size="36"/></div>
     <canvas id="camera-frame" role="img" aria-label="机械狗前置相机实时画面" ref="canvas" :hidden="!visible"></canvas>
   </div>
 </section>
 </template>
+
+<style scoped>
+.empty{display:grid;place-content:center;justify-items:center;gap:12px;aspect-ratio:16/9;background:#101928;color:#adc1e2;border-radius:10px}
+</style>

@@ -3,7 +3,7 @@
 在项目根目录执行以下检查。依赖本地 AS2 模型缓存、MuJoCo、NumPy、SciPy 和 Node。均不启动 ROS 或设备服务。
 
 ```powershell
-python script/mapping/walk-footprint.py
+python scripts/mapping/walk-footprint.py
 python -m unittest discover -s tests/simulation -p test_envelope.py
 ```
 
@@ -50,11 +50,11 @@ python -m unittest discover -s tests/simulation -p test_envelope.py
 
 物理圆柱直径 934 mm。矩形在直行方向的宽度收益无法直接用于现有底盘，斜行还可能拒绝原先可通行的姿势。
 
-可用 `python script/mapping/walk-footprint.py --payload hull.json` 合并未来机械臂和工具在全部待测姿势的扫掠凸包顶点。输入为已按安装变换转换至 base_footprint 的米制三维点数组。输出包含各方向合并宽度及超出当前物理圆的径向距离，不改运行参数。仅用已知顶点的合成测试检查计算，未获得装臂姿态与安装标定，不能据此判定负载通过性。还需独立验证高度、质量、惯性和足端响应。
+可用 `python scripts/mapping/walk-footprint.py --payload hull.json` 合并未来机械臂和工具在全部待测姿势的扫掠凸包顶点。输入为已按安装变换转换至 base_footprint 的米制三维点数组。输出包含各方向合并宽度及超出当前物理圆的径向距离，不改运行参数。仅用已知顶点的合成测试检查计算，未获得装臂姿态与安装标定，不能据此判定负载通过性。还需独立验证高度、质量、惯性和足端响应。
 
 ## AS2 站立停车区与胶囊形 CBF-QP（离线）
 
-在 Unitree + CMU 隔离仿真中设置 `AS2_NAV_PROFILE=experimental AS2_SIM_MONITOR=standing-capsule`（`ros2_ws/bench/run-unitree.sh mission --cmu`）。自动巡检使用 MPPI、速度平滑器和 CheckBase，保留 720 × 378 mm 站立矩形与两个点的停车阈值。仅手动速度进入胶囊形 CBF-QP。没有有效扫描时，手动输出为零。该停车区仅用于仿真对照。
+在 Unitree + CMU 隔离仿真中设置 `AS2_NAV_PROFILE=experimental AS2_SIM_MONITOR=standing-capsule`（`simulation/bench/run-unitree.sh mission --cmu`）。自动巡检使用 MPPI、速度平滑器和 CheckBase，保留 720 × 378 mm 站立矩形与两个点的停车阈值。仅手动速度进入胶囊形 CBF-QP。没有有效扫描时，手动输出为零。该停车区仅用于仿真对照。
 
 CBF-QP 使用 1050 × 700 mm 胶囊，中心线沿车体 x 轴延伸至前后各 175 mm，半径 350 mm。对每个静态扫描点，取中心线上距它最近的位置 (c, 0)，向外单位法向 (nx, ny)，到胶囊边界的有符号距离 h。每个有效点产生一个约束：
 

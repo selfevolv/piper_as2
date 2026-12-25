@@ -7,7 +7,7 @@ import math
 import numpy as np
 
 if __package__:
-    from ros2_ws.src.as2_localization.as2_localization.scan_projection import gravity_frame
+    from shared.scan_projection import gravity_frame
 else:  # Standalone navigation bundle
     from scan_projection import gravity_frame
 

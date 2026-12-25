@@ -49,6 +49,8 @@ readlink current"""
 
 NAV = """chmod 755 cmu_live
 if test -f voxel_reader; then chmod 755 voxel_reader; fi
+if test -f joint_reader; then chmod 755 joint_reader; fi
+if test -f libas2_scan.so; then chmod 755 scan_planner_node closed_loop_controller; fi
 bash verify-navigation.sh
 mark activate
 bash activate-navigation.sh"""

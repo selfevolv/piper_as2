@@ -1,4 +1,5 @@
 <script setup>
+import Button from '../../shared/ui/Button.vue'
 import {onMounted,onBeforeUnmount,useTemplateRef,ref,watch} from 'vue'
 import {SvgIcon} from '../../app/workspace.js'
 import {lidar} from '../../shared/renderers/scene.js'
@@ -108,10 +109,10 @@ onBeforeUnmount(()=>{
   <span id="cloudMsg">{{ message }}</span><div id="cloudInfo">{{ info }}</div>
   <Teleport to="#playScene" :disabled="!replay" defer>
     <div v-show="visible" class="stage-zoom">
-      <button v-for="[icon,id,text] in controls" :id="id" :key="id" class="ws-tool"
+      <Button variant="ghost" size="icon-sm" v-for="[icon,id,text] in controls" :id="id" :key="id"
         :title="label(text)" :aria-label="label(text)" @click="icon==='reset'?cloud?.reset():cloud?.zoom(icon==='plus' ? .78 : 1/.78)">
         <SvgIcon :name="icon" :size="18"/>
-      </button>
+      </Button>
     </div>
   </Teleport>
 </div>

@@ -1,4 +1,8 @@
 <script setup>
+import Button from '../ui/Button.vue'
+import Switch from '../ui/Switch.vue'
+import Input from '../ui/Input.vue'
+import {Sun, Moon, Check} from '@lucide/vue'
 import {inject, ref, watch} from 'vue'
 import {sensorRequest} from '../../app/workspace.js'
 
@@ -40,35 +44,35 @@ async function storage(op) {
   <fieldset>
     <legend>外观</legend>
     <div class="themes">
-      <button v-for="[key,name] in [['light','浅色'],['dark','深色']]" :key="key" type="button"
+      <Button variant="ghost" v-for="[key,name] in [['light','浅色'],['dark','深色']]" :key="key" type="button"
         :class="key" :aria-pressed="layout.theme===key" @click="layout.theme=key">
         <span class="mini" aria-hidden="true"><i/><i/><i/></span>
-        <span>{{name}}<b aria-hidden="true">{{layout.theme===key?'✓':''}}</b></span>
-      </button>
+        <span><Sun v-if="key==='light'"/><Moon v-else/>{{name}}<Check v-if="layout.theme===key"/></span>
+      </Button>
     </div>
   </fieldset>
   <fieldset>
     <legend>工作区</legend>
     <label class="preference-row">默认折叠导航栏
-      <input type="checkbox" role="switch" :checked="fold" @change="emit('save','fold',$event.target.checked)">
+      <Switch :model-value="fold" @update:model-value="emit('save','fold',$event)"/>
     </label>
     <label class="preference-row">隐藏最近工作
-      <input type="checkbox" role="switch" :checked="layout.hideRecent" @change="emit('save','hideRecent',$event.target.checked)">
+      <Switch :model-value="layout.hideRecent" @update:model-value="emit('save','hideRecent',$event)"/>
     </label>
   </fieldset>
   <fieldset :disabled="!!pending">
     <legend>数据与存储</legend>
     <form class="storage-setting" @submit.prevent="storage('configure')">
       <label for="storagePath">新资源存储目录</label>
-      <input id="storagePath" class="ws-field" v-model="path" placeholder="输入本机绝对路径" :title="path"
-             spellcheck="false" @input="message=''">
-      <button class="ws-action primary" :disabled="!path.trim()||path.trim()===layout.storage">
+      <Input id="storagePath" v-model="path" placeholder="输入本机绝对路径" :title="path"
+             spellcheck="false" @input="message=''"/>
+      <Button type="submit" :disabled="!path.trim()||path.trim()===layout.storage">
         {{ pending==='configure'?'保存中…':'保存目录' }}
-      </button>
+      </Button>
     </form>
     <div class="preference-row">
       <div>索引与导出缓存<small>清理后保留录包、地图和巡检记录</small></div>
-      <button type="button" class="ws-action" @click="storage('clear')">{{ pending==='clear'?'清理中…':'清理缓存' }}</button>
+      <Button type="button" variant="outline" @click="storage('clear')">{{ pending==='clear'?'清理中…':'清理缓存' }}</Button>
     </div>
     <output :class="{failed:error}">{{ message }}</output>
   </fieldset>
@@ -81,10 +85,10 @@ legend{display:flex;align-items:center;gap:8px;float:left;width:100%;padding:0;m
 
 .preference-row{clear:both;display:flex;align-items:center;justify-content:space-between;gap:12px;padding:9px 0;font-size:14px;font-weight:400;color:var(--ink)}
 .themes{display:grid;clear:both;grid-template-columns:1fr 1fr;gap:14px;padding:6px 0}
-.themes button{display:grid;gap:9px;height:auto;padding:5px 5px 8px;border:1px solid var(--edge);border-radius:12px;background:transparent;color:var(--ink);font-weight:500}
+.themes button{display:grid;justify-content:stretch;gap:9px;height:auto;padding:5px 5px 8px;border:1px solid var(--edge);border-radius:12px;background:transparent;color:var(--ink);font-weight:500}
 .themes button[aria-pressed=true]{border-color:#518fff;box-shadow:0 0 0 1px #518fff}
-.themes button>span:last-child{display:flex;justify-content:space-between;padding:0 7px}
-.themes b{color:#518fff}
+.themes button>span:last-child{display:flex;align-items:center;gap:7px;padding:0 7px}
+.themes span>svg:nth-child(2){margin-left:auto;color:var(--accent)}
 .mini{display:grid;grid-template-columns:22% 1fr 28%;gap:4px;height:74px;padding:6px;border-radius:8px;background:#e7edf6}
 .mini i{background:#fff;border-radius:4px}
 .mini i:first-child{background:#f2f5fa}

@@ -5,9 +5,9 @@ from importlib.util import find_spec
 
 import numpy as np
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[2]/"ros2_ws/src/as2_localization"))
-from as2_localization.recorded_obstacles import configure, endpoints
-from as2_localization.lio_registration import Locator, distinct
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]/"simulation/src/as2_localization"))
+from shared.recorded_obstacles import configure, endpoints
+from shared.lio_registration import Locator, distinct
 
 
 def local(points, pose):

@@ -6,8 +6,8 @@ import unittest
 
 import numpy as np
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[2]/"ros2_ws/src/as2_localization"))
-from as2_localization.cbf import filter_velocity, scan_points
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+from shared.cbf import filter_velocity, scan_points
 
 
 class CapsuleFilter(unittest.TestCase):

@@ -1,4 +1,6 @@
 <script setup>
+import Button from '../ui/Button.vue'
+
 import {computed,ref,onBeforeUnmount} from 'vue'
 import {Euler,Quaternion,MathUtils} from 'three'
 
@@ -67,10 +69,10 @@ const margin=i=>{
 <template>
   <div class="piper">
     <div class="ws-switch">
-      <button v-for="(label,key) in modes" :key="key" :aria-pressed="mode===key" @click="select(key)">{{label}}</button>
+      <Button variant="ghost" size="sm" v-for="(label,key) in modes" :key="key" :aria-pressed="mode===key" @click="select(key)">{{label}}</Button>
     </div>
-    <div class="row"><b>{{auto?'抓取点':'末端目标'}} · m</b><button v-if="auto&&state.object" class="ws-action" @click="target=rounded(state.object)">取仿真真值</button>
-      <button v-else class="ws-action" @click="target=rounded(state.ee);angles=rounded(rpy(state.quat))">读取当前</button></div>
+    <div class="row"><b>{{auto?'抓取点':'末端目标'}} · m</b><Button variant="outline" size="sm" v-if="auto&&state.object" @click="target=rounded(state.object)">取仿真真值</Button>
+      <Button variant="outline" size="sm" v-else @click="target=rounded(state.ee);angles=rounded(rpy(state.quat))">读取当前</Button></div>
     <div class="fields"><label v-for="(axis,i) in 'XYZ'" :key="axis">{{axis}}<input type="number" step=".01" v-model.number="target[i]"></label></div>
     <small>拖动橙球调整 XY，按住 Shift 拖动调整高度{{auto?'，点击开始执行':'，实时下发'}}</small>
     <template v-if="auto">
@@ -82,12 +84,12 @@ const margin=i=>{
       <div class="fields" v-if="lock"><label v-for="(axis,i) in 'RPY'" :key="axis">{{axis}}<input type="number" step="1" v-model.number="angles[i]"></label></div>
       <label class="row">夹爪<input type="range" min="0" max="70" v-model.number="grip">{{grip}} mm</label>
     </template>
-    <div class="row"><button class="ws-action primary" :disabled="!valid" @click="apply">{{auto?'开始搬放':'应用目标'}}</button>
-      <button class="ws-action" @click="emit('command',{mode:'IDLE'})">结束控制</button></div>
+    <div class="row"><Button size="sm" :disabled="!valid" @click="apply">{{auto?'开始搬放':'应用目标'}}</Button>
+      <Button variant="outline" size="sm" @click="emit('command',{mode:'IDLE'})">结束控制</Button></div>
     <details @toggle="!$event.target.open&&stopJog()"><summary>底盘接管 · 按住移动</summary>
-      <div class="fields"><button v-for="(v,label) in jogs" :key="label" class="ws-action"
+      <div class="fields"><Button variant="outline" size="sm" v-for="(v,label) in jogs" :key="label"
         @pointerdown="jog($event,v)" @lostpointercapture="stopJog" @pointerup="stopJog"
-        @pointercancel="stopJog">{{label}}</button></div>
+        @pointercancel="stopJog">{{label}}</Button></div>
     </details>
     <div role="status" class="row"><b>{{modes[state.mode]||state.mode}}</b><span>{{phases[state.phase]||state.phase}}</span></div>
     <div role="alert" v-if="state.error">{{state.error}}</div>
@@ -110,11 +112,12 @@ const margin=i=>{
 </template>
 
 <style scoped>
-.piper{font-size:13px;display:grid;gap:11px;padding-block:12px;border-block:1px solid var(--edge);font-variant-numeric:tabular-nums}
+.piper{font-size:13px;display:grid;gap:10px;padding-block:14px;border-block:1px solid var(--edge);font-variant-numeric:tabular-nums}
 .row,.piper label{display:flex;align-items:center;gap:5px}
 .row{justify-content:space-between}
 .piper .ws-switch button,.row button{font-size:13px;flex:1;justify-content:center}
 .row b+button{flex:none;padding:3px 9px;min-height:26px}
+.fields button{min-width:0;padding:0 4px}
 .fields{display:grid;gap:6px;grid-template-columns:repeat(3,minmax(0,1fr))}
 .fields input{min-width:0;width:100%;padding:6px 3px;border:1px solid var(--edge);border-radius:6px;font:inherit;color:inherit}
 input[type=range]{flex:1}

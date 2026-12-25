@@ -15,6 +15,18 @@ export async function positions(response){
   return xyz
 }
 
+// Modern AS2 jobs export the cleaned cloud as PCD. Older paired maps may
+// carry a separately checksummed static.xyz in the levelled map frame.
+export async function mapCloud(id,staticPoints,signal,base='./maps/'){
+  const kind=staticPoints?'static':'cloud'
+  const response=await fetch(base+kind+'?id='+encodeURIComponent(id),{signal,cache:'no-store'})
+  if(!response.ok)throw Error(staticPoints?'静态点云读取或校验失败':'无法读取地图点云')
+  const xyz=await positions(response)
+  if(!xyz.length||xyz.length%3||staticPoints&&xyz.length!==3*staticPoints||!xyz.every(Number.isFinite))
+    throw Error('地图点云数据不完整')
+  return xyz
+}
+
 export function previewFrame(encoded){
   if(typeof encoded!=='string')return null
   const compressed=encoded.startsWith('pcl:')

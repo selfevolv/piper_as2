@@ -1,0 +1,31 @@
+/* shadcn-vue New York v4. Keep utilities and resets local to this UI. */
+@import "tailwindcss/theme.css" layer(theme);
+@source "./";
+@theme inline {
+  --color-primary: #2563da;
+  --color-primary-foreground: white;
+  --color-destructive: var(--danger);
+  --color-accent: var(--tint);
+  --color-accent-foreground: var(--ink);
+  --color-background: var(--panel);
+  --color-muted-foreground: var(--muted);
+  --color-ring: var(--accent);
+  --color-input: var(--edge);
+}
+@custom-variant dark (&:where(.dark, .dark *));
+.as2-ui [data-slot] {
+  box-sizing: border-box;
+  border: 0 solid var(--edge);
+  color: inherit;
+  background: transparent;
+  font: inherit;
+  padding: 0;
+}
+.as2-ui {
+  @tailwind utilities source(none);
+}
+
+.as2-ui [data-slot][hidden] { display:none!important }
+.as2-ui [data-slot="button"]:enabled { cursor:pointer }
+.as2-ui [data-slot="button"]:disabled { cursor:default }
+.as2-ui [data-slot="button"][data-variant="outline"] { border-color:var(--control-edge,var(--edge)) }

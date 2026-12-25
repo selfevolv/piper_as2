@@ -6,6 +6,7 @@ Nav2 velocity_smoother publishes the final /cmd_vel for both tracking and recove
 """
 import json
 import math
+import os
 import time
 
 
@@ -52,13 +53,32 @@ def attach(node,send):
     from std_msgs.msg import String
     status = node.create_publisher(String,'/as2_nav/drive_state',1)
     last_error = ['']
-    gate = DriveGate(lambda api,p,priority,noreply:send([api,p,priority,noreply]))
+    stop_id = stop_response = stop_token = None
+    def publish(api, p, priority, noreply):
+        nonlocal stop_id, stop_response
+        args = [api, p, priority, noreply]
+        if api == 1003:
+            stop_id, stop_response = time.monotonic_ns(), None
+            args.append(stop_id)
+        send(args)
+    gate = DriveGate(publish)
     def report():
-        status.publish(String(data=json.dumps({'taskid':gate.task,'enabled':gate.task is not None,'error':last_error[0]})))
+        status.publish(String(data=json.dumps(dict(taskid=gate.task, enabled=gate.task is not None,
+            processId=os.getpid(), error=last_error[0], stopResponse=stop_response, stopToken=stop_token))))
     def command(msg):
+        nonlocal stop_id, stop_response, stop_token
         try:
             body=json.loads(msg.data)
+            if not isinstance(body, dict):
+                raise ValueError('Invalid drive command')
+            if body.get('processId', os.getpid()) != os.getpid():
+                return
+            previous = stop_id
             gate.control(body)
+            if body.get('op') == 'enable':
+                stop_id = stop_response = stop_token = None
+            elif stop_id != previous:
+                stop_token = body.get('stopToken')
             last_error[0]=''
         except (ValueError,TypeError,AttributeError) as exc:
             last_error[0]=str(exc)
@@ -66,7 +86,12 @@ def attach(node,send):
     def velocity(msg):
         try:gate.velocity(msg.twist.linear.x,msg.twist.linear.y,msg.twist.angular.z)
         except ValueError as exc:last_error[0]=str(exc);report()
-    def response(code):
+    def response(reply):
+        nonlocal stop_response
+        key, code = reply
+        if key != stop_id:
+            return
+        stop_response = code
         last_error[0]='' if code == 0 else 'StopMove response '+str(code)
         report()
     node.create_subscription(String,'/as2_nav/task_control',command,1)

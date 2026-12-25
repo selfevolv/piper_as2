@@ -1,14 +1,18 @@
 <script setup>
+import {PopoverRoot,PopoverTrigger,PopoverContent} from 'reka-ui'
+import {Layers,Check,ChevronUp} from '@lucide/vue'
+import Button from '../../shared/ui/Button.vue'
 import {computed,reactive,shallowRef,watch,onBeforeUnmount,ref} from 'vue'
 
-const props=defineProps(['state','planner'])
+const props=defineProps(['state','planner','structured','objects'])
 const emit=defineEmits(['update'])
 const layers=[
  ['plan','全局路径','#70a6ff'],['prediction','局部轨迹','#43ec9d'],
  ['hits','局部障碍','#ff4755'],['inflation','地形与膨胀区','#ffab43'],['unknown','未知','#a7a2cd']
 ]
+const areas=layers.filter(([key])=>['hits','inflation','unknown'].includes(key))
 const open=ref(false)
-const show=reactive(Object.fromEntries(layers.map(([key])=>[key,true])))
+const show=reactive({structure:true,objects:true,...Object.fromEntries(layers.map(([key])=>[key,true]))})
 const raster=shallowRef(null),elapsed=ref(0)
 let received=performance.now()
 const clock=setInterval(()=>{elapsed.value=(performance.now()-received)/1000},200)
@@ -82,8 +86,8 @@ const tile=computed(()=>{
  ctx.putImageData(image,0,0)
  return {...g,tile:canvas,hits:show.hits?data:null}
 })
-watch(()=>[show.plan,show.prediction,prediction.value,tile.value,cloud.value,fan.value,occupied.value,inflated.value,attempts.value,cylinders.value],()=>{
- emit('update',{plan:show.plan,trajectory:show.prediction?prediction.value:null,grid:tile.value,cloud:cloud.value,
+watch(()=>[show.structure,show.objects,show.plan,show.prediction,prediction.value,tile.value,cloud.value,fan.value,occupied.value,inflated.value,attempts.value,cylinders.value],()=>{
+ emit('update',{structure:show.structure,objects:show.objects,plan:show.plan,trajectory:show.prediction?prediction.value:null,grid:tile.value,cloud:cloud.value,
   heights:prediction.value?view.value.trajectory.heights:null,
   cylinders:cylinders.value,
   occupied:occupied.value,inflated:inflated.value,attempts:attempts.value,fan:show.prediction?fan.value:null})
@@ -101,35 +105,69 @@ const status=computed(()=>{
  if(!tile.value)return '读取局部图中'
  return '局部图 '+((received-displayed.value.sampled)/1000+elapsed.value).toFixed(1)+' 秒前'
 })
+const gridExpired=computed(()=>props.state?.connected&&props.state.pose&&view.value?.grid&&!grid.value)
 </script>
 
 <template>
  <div class="layers" role="group" aria-label="导航图层" @keydown.esc.stop="open=false">
-  <button class="legend-toggle" type="button" :aria-expanded="open" @click="open=!open">图层 {{open?'▾':'▴'}}</button>
-  <div class="legend-items" :class="{open}">
-  <button v-for="([key,label,color],i) in layers" :key="key" type="button" :aria-pressed="show[key]"
-    @click="show[key]=!show[key]"><i :class="{line:i<2}" :style="{background:color}"/>{{key==='prediction'&&planner?planner+' 轨迹':label}}</button>
+  <PopoverRoot v-model:open="open">
+   <PopoverTrigger as-child>
+    <Button variant="ghost" size="sm" class="legend-toggle" type="button" aria-label="图层">
+     <Layers/>图层
+     <ChevronUp class="chevron"/>
+    </Button>
+   </PopoverTrigger>
+   <PopoverContent side="top" align="start" :side-offset="7" :collision-padding="10"
+     aria-label="图层显示设置">
+    <div class="legend-items">
+    <Button v-if="structured" variant="ghost" size="sm" type="button" :aria-pressed="show.structure" @click="show.structure=!show.structure">
+     <span class="sample"><i style="background:#c1d2df"/></span>空间结构<Check v-if="show.structure"/>
+    </Button>
+    <Button v-if="objects&&show.structure" variant="ghost" size="sm" type="button" :aria-pressed="show.objects" @click="show.objects=!show.objects">
+     <span class="sample"><i style="background:#90c8ce"/></span>物体轮廓<Check v-if="show.objects"/>
+    </Button>
+    <Button variant="ghost" size="sm" v-for="[key,label,color] in layers" :key="key" type="button"
+      :title="key==='plan'&&!state?.available?'机载导航就绪后显示规划路径':key==='plan'&&!state?.pathPreview?'机载服务暂不支持路径预览':undefined"
+      :aria-pressed="show[key]" @click="show[key]=!show[key]">
+     <span class="sample"><i :style="{background:color}"/></span>
+     {{key==='prediction'&&planner?planner+' 轨迹':label}}
+     <Check v-if="show[key]"/>
+    </Button>
+    <div class="detail">{{gridStats||status}}</div>
+    </div>
+   </PopoverContent>
+  </PopoverRoot>
+  <div class="areas" role="group" aria-label="地图区域">
+   <Button v-for="[key,label,color] in areas" :key="key" variant="ghost" size="xs"
+     type="button" :title="label" :aria-pressed="show[key]" @click="show[key]=!show[key]">
+    <i :style="{'--swatch':color}"/>{{key==='hits'?'障碍':label}}
+   </Button>
   </div>
-  <small v-if="state?.connected&&state.pose" :title="gridStats">
-    {{status}}<template v-if="!prediction&&state.phase==='running'"> · 等待轨迹</template>
-  </small>
+  <small v-if="gridExpired&&!open">{{status}}</small>
  </div>
 </template>
 
 <style scoped>
-.layers{position:absolute;bottom:34px;left:12px;max-width:calc(100% - 24px);max-height:calc(100% - 94px);overflow:auto;background:var(--view-tool);color:var(--view-ink);border:1px solid var(--view-edge);border-radius:7px;padding:2px}
-.legend-items{display:flex;align-items:center;flex-wrap:wrap}
-.layers .legend-toggle{display:none}
-@container (max-width:490px) or (max-height:240px){
- .layers .legend-toggle{display:inline-flex}
- .legend-items:not(.open){display:none}
- .legend-items.open{max-width:310px}
-}
-.layers button{display:inline-flex;align-items:center;gap:5px;background:transparent;color:inherit;
- font:500 12px system-ui;padding:5px 6px;border:0;border-radius:5px;cursor:pointer}
-.layers button:enabled:hover{background:var(--view-hover);color:var(--view-ink)}
-button[aria-pressed=false]{opacity:.54;text-decoration:line-through}
-i{width:9px;height:9px;border-radius:2px}
-i.line{width:15px;height:3px}
-small{margin-left:auto;cursor:help;font-size:11px;color:var(--view-muted);padding:1px 6px;font-variant-numeric:tabular-nums}
+.layers,.legend-items,small{background:var(--view-tool);color:var(--view-ink);box-shadow:0 3px 12px #0003;backdrop-filter:blur(12px)}
+.layers{position:absolute;bottom:42px;left:12px;display:flex;align-items:center;border-radius:11px;padding:4px;gap:5px}
+.areas{display:flex;align-items:center}
+.areas button{font:500 13px system-ui;color:inherit;gap:6px;padding:0 9px;height:32px}
+.areas button[aria-pressed=false]{color:var(--view-muted)}
+.areas button[aria-pressed=true] i{background:var(--swatch)}
+.areas button[aria-pressed=false] i{box-shadow:inset 0 0 0 1.5px var(--swatch)}
+@container (max-width:460px){.areas{display:none}}
+.layers .legend-toggle,.legend-items button{display:flex;align-items:center;gap:8px;font:500 13px system-ui;color:inherit;padding:0 10px;height:32px;border-radius:7px;background:transparent}
+.layers .legend-toggle,.layers button:enabled:hover{background:var(--view-hover)}
+.legend-toggle .chevron{width:14px;color:var(--view-muted)}
+.legend-toggle[data-state=open] .chevron{transform:rotate(180deg)}
+.legend-items{width:196px;padding:5px;border-radius:11px;max-height:var(--reka-popover-content-available-height);overflow:auto}
+.legend-items button{width:100%;justify-content:flex-start;height:34px}
+.legend-items button[aria-pressed=false]{color:var(--view-muted)}
+.legend-items button[aria-pressed=false] .sample{opacity:.4}
+.legend-items button svg{margin-left:auto;color:var(--view-ink);width:15px}
+.sample{width:18px;display:grid;place-items:center}
+i{width:9px;height:9px;border-radius:50%}
+small,.detail{font-size:12px;color:var(--view-muted);font-variant-numeric:tabular-nums}
+small{position:absolute;bottom:calc(100% + 6px);left:0;white-space:nowrap;padding:5px 10px;border-radius:7px}
+.detail{margin:4px 5px 0;padding:5px}
 </style>

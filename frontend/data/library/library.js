@@ -4,7 +4,7 @@ export const stamp=d=>new Date(d).toLocaleString('zh-CN',{timeZone:'Asia/Shangha
 export function bytes(n){
   if(!Number.isFinite(n))return '—'
   const i=Math.min(4,Math.floor(Math.log2(Math.max(1,n))/10))
-  return (n/1024**i).toFixed(i?1:0)+' '+['B','KB','MB','GB','TB'][i]
+  return Number((n/1024**i).toFixed(i>=3?2:1))+' '+['B','KiB','MiB','GiB','TiB'][i]
 }
 export const types={all:'全部资源',bag:'原始数据',map:'地图与点云',patrol:'巡检资源',sim:'运行记录'}
 export const glyph={bag:'scan',map:'map',sim:'lab',point:'grid',route:'trail',result:'pulse',activity:'clock'}
@@ -36,7 +36,7 @@ export function kind(r){
   if(r.type==='sim')return (modes[r.mode]||'仿真')+'录制'
   return {bag:'采集录包',point:'巡检点',route:'巡检路线'}[r.type]
 }
-const metric=(n,unit='',digits=2)=>Number.isFinite(n)?+n.toFixed(digits)+unit:'不可用'
+const metric=(n,unit='',digits=2)=>Number.isFinite(n)?+n.toFixed(digits)+unit:undefined
 export function fields(r){
   const duration=r.seconds==null?'—':metric(r.seconds,' s')
   return {类型:kind(r),文件大小:bytes(r.size),创建时间:r.created?stamp(r.created):'—',删除时间:r.deleted?stamp(r.deleted):'—',
@@ -47,17 +47,22 @@ export function fields(r){
 export function details(r){
   const f=fields(r)
   const keys={bag:['录制时长','消息数量','话题数量'],map:['建图方式','分辨率','地图尺寸'],sim:['实验类型','录制时长','帧数']}[r.type]||[]
-  const extra={}
+  const extra={},metrics={}
   if(r.type==='point')Object.assign(extra,{'X / Y':r.x.toFixed(2)+' / '+r.y.toFixed(2)+' m',朝向:r.yaw==null?'自动':r.yaw+'°'})
   if(r.type==='route')Object.assign(extra,{巡检路线:r.stops.length+' 站 · '+r.loops+' 圈'})
-  if(r.type==='activity'||r.type==='result')Object.assign(extra,{
-    状态:states[r.status]||r.status,就近停靠:r.nearby?.length?r.nearby.length+' 次':undefined,进度:r.total!=null?r.completed+' / '+r.total+' 站':undefined,用时:metric(r.seconds,' s'),
-    行程:metric(r.travel,' m'),峰值速度:metric(r.speedMax,' m/s'),最大定位标准差:metric(r.uncertaintyMax,' m',3),
-    接触计数:metric(r.contacts),轨迹采样:r.samples??r.track?.length,帧数:r.frames,点数:r.points,异常:r.message||undefined})
+  if(r.type==='activity'||r.type==='result'){
+    Object.assign(metrics,{用时:metric(r.seconds,' s'),行程:metric(r.travel,' m'),峰值速度:metric(r.speedMax,' m/s'),
+      最大定位标准差:metric(r.uncertaintyMax,' m',3),碰撞接触步数:metric(r.contacts)})
+    Object.assign(extra,{状态:states[r.status]||r.status,就近停靠:r.nearby?.length?r.nearby.length+' 次':undefined,
+      进度:r.total!=null?r.completed+' / '+r.total+' 站':undefined,...metrics,轨迹采样:r.samples??r.track?.length,帧数:r.frames,点数:r.points})
+  }
   const values={类型:f.类型,场景:f.场景,来源:sourceLabel(r),来源依据:r.originNote,创建时间:f.创建时间,
     ...Object.fromEntries(keys.map(k=>[k,f[k]])),...extra,格式:f.格式,文件大小:r.size!=null?f.文件大小:null,
     建图算法:r.algorithm,版本号:r.revision?('v'+r.revision):null,坐标系:r.frame,地图版本:f.地图版本,场景版本:r.sceneVersion?.slice(0,10)}
-  return Object.fromEntries(Object.entries(values).filter(([,v])=>v!=null&&v!==''))
+  return {
+    fields:Object.fromEntries(Object.entries(values).filter(([,v])=>v!=null&&v!=='')),
+    missing:Object.keys(metrics).filter(k=>metrics[k]===undefined)
+  }
 }
 
 // A coordinate match is insufficient. Grid assets require their original ID, frame and file digest.
@@ -126,7 +131,7 @@ export function catalogRows(files,patrol,activities,sceneMaps){
       }
     }
     if(row.type==='result')connect(row,byId.get(row.routeId))
-    if(row.type==='route')for(const stop of row.stops)connect(row,byId.get(stop.pointId))
+    if(row.type==='route')for(const stop of row.stops)if(stop.pointId)connect(row,byId.get(stop.pointId))
   }
   return rows
 }

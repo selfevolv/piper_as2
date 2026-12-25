@@ -60,7 +60,7 @@ AS2 与 Piper 保持独立仓库，通过明确接口集成。架构决策见[�
 
 默认在本机隔离环境中验证，保持离线流程与真机控制隔离。真机操作、部署和网络变更遵循当前任务授权与现场条件。
 
-离线回归入口为 `python script/verification/verify-offline.py`，环境与选项见[离线验证](docs/development/testing.md)。
+离线回归入口为 `python scripts/verification/verify-offline.py`，环境与选项见[离线验证](docs/development/testing.md)。
 
 ## 6. 开发协作与交付
 

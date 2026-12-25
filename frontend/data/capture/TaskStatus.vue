@@ -1,4 +1,5 @@
 <script setup>
+import Button from '../../shared/ui/Button.vue'
 import {computed, inject, ref, shallowRef} from 'vue'
 import {useIntervalFn} from '@vueuse/core'
 import DialogHeading from '../../shared/components/DialogHeading.vue'
@@ -68,8 +69,8 @@ useIntervalFn(refresh, 1800, {immediateCallback:true})
     :title="status.error || label" :to="prefix+'/' + (mapping&&status.mode==='survey'&&status.parent ? '?replay=latest#map/'+status.parent : '')">
     <span>{{ bench?.env==='sim'?'真机 · ':'' }}{{ label }}</span>
   </RouterLink>
-  <button v-if="layout.tasks.length" class="ws-tool" :title="bench?.blocked||'后台任务'" aria-label="后台任务" :disabled="!!bench?.blocked"
-    :class="{working:layout.tasks.some(pending)}" @click="layout.showTasks"><SvgIcon name="tasks"/></button>
+  <Button variant="ghost" size="icon-sm" v-if="layout.tasks.length" class="ws-tool" :title="bench?.blocked||'后台任务'" aria-label="后台任务" :disabled="!!bench?.blocked"
+    :class="{working:layout.tasks.some(pending)}" @click="layout.showTasks"><SvgIcon name="tasks"/></Button>
   <Teleport to="body">
     <dialog ref="dialog" class="ws-modal taskDialog" aria-label="后台任务">
       <DialogHeading title="后台任务" @close="dialog.close()"/>
@@ -83,9 +84,9 @@ useIntervalFn(refresh, 1800, {immediateCallback:true})
             </span>
             <progress v-if="pending(job)" :aria-label="job.title" :value="job.progress" max="100"/>
           </div>
-          <button v-if="pending(job)" class="ws-action" :disabled="!!cancelling" @click="cancel(job.id)">
+          <Button variant="outline" size="sm" v-if="pending(job)" class="ws-action" :disabled="!!cancelling" @click="cancel(job.id)">
             {{ cancelling===job.id?'取消中…':'取消' }}
-          </button>
+          </Button>
           <a v-else-if="job.download" class="ws-action" :href="job.download" download><SvgIcon name="download"/>下载</a>
         </div>
         <p v-if="!layout.tasks.length&&!error">暂无后台任务</p>

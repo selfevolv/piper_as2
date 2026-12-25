@@ -1,0 +1,21 @@
+[Unit]
+Description=Restore AS2 system time from the Orin power controller RTC
+DefaultDependencies=no
+After=local-fs.target systemd-udev-trigger.service
+Before=systemd-timesyncd.service time-set.target sysinit.target shutdown.target
+Conflicts=shutdown.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+# The Tegra RTC counts from power-on. Identify the persistent RTC by driver.
+# Read Unix seconds directly because the PMIC does not deliver hwclock ticks.
+ExecStart=:/bin/sh -ec 'for rtc in /sys/class/rtc/rtc*; do \
+    case "$(cat "$rtc/name")" in nvvrs-pseq-rtc*) \
+        stamp=$(cat "$rtc/since_epoch"); \
+        if [ "$stamp" -gt "$(date +%%s)" ]; then date -u -s "@$stamp"; fi; \
+        exit 0;; esac; \
+    done; echo "Orin PMIC RTC not found" >&2; exit 1'
+
+[Install]
+WantedBy=sysinit.target

@@ -16,14 +16,14 @@ SSH 目标为 `unitree@192.168.123.18`。参见[项目连接说明](../../../doc
 本项目 Mac 已验证的配置是 Wi-Fi `en0` 优先并负责上网，`USB 10/100/1000 LAN`（`en8`）使用手动地址 `192.168.123.123/24`，无 IPv4/IPv6 默认网关和 DNS，IPv6 仅链路本地。USB 重插或换机器后用 `networksetup -listallhardwareports`、`networksetup -listnetworkserviceorder` 和 `ifconfig` 重新识别 Wi-Fi、有线口及 IPv4。示例地址仅用于已配置并确认无冲突的设备。
 
 1. SSH 前检查 `route -n get 192.168.123.18`。应显示选定的 USB 有线口，flags 中无 `GATEWAY`，且该网口已有可用的同网段地址。同时用 `route -n get 1.1.1.1` 检查公网路径走 Wi-Fi，用 `scutil --dns` 核对默认 DNS，再实测 HTTPS。分别保留下面示例中绑定 Wi-Fi 和省去 `--interface "$wifi_iface"` 两次请求的结果，两次源地址都应是 Wi-Fi 的 IPv4。机器上存在正常使用的代理或 VPN 时先核对当前上网路径，发现差异先报告。
-2. 从项目根目录用实际有线网口和**已经配置**的地址启动 [现有脚本](../../../script/communication/connect-as2.sh)，使用可交互的终端，在 SSH 提示时输入密码。复用已有地址时无需 sudo，脚本会检查机械狗直达路由并用固定的机械狗主机密钥验证身份。如果地址缺失或意外出现管理员提示，停止该次连接，检查配置。
+2. 从项目根目录用实际有线网口和**已经配置**的地址启动 [现有脚本](../../../scripts/communication/connect-as2.sh)，使用可交互的终端，在 SSH 提示时输入密码。复用已有地址时无需 sudo，脚本会检查机械狗直达路由并用固定的机械狗主机密钥验证身份。如果地址缺失或意外出现管理员提示，停止该次连接，检查配置。
 3. 已通过 SSH 认证且仅验证连通性时，如果远端登录 Shell 停在 `ros:foxy(1) noetic(2) ?`，可在这个明确提示处按 Ctrl-C 进入命令提示符。运行 `id -un`、`hostname`，核对远端用户为 `unitree`。保留 SSH 会话时在另一个本机终端复查公网路由、默认 DNS 和实际 HTTPS，或退出 SSH 后立即复查。两个链路都通过才报告成功。该配置曾实测 Wi-Fi HTTPS 成功，机械狗返回 `unitree@ubuntu`。下次连接重新实测。
 
 ```bash
 curl -4 --noproxy '*' --interface "$wifi_iface" --fail --head \
   --connect-timeout 5 --max-time 8 --silent --show-error --output /dev/null \
   --write-out 'HTTP %{http_code} source %{local_ip}\n' https://www.apple.com/
-./script/communication/connect-as2.sh "$iface" "$local_ip"
+./scripts/communication/connect-as2.sh "$iface" "$local_ip"
 ```
 
 如果 Wi-Fi 基线有问题或 USB 配置缺失，先描述差异。具体网络调整须先获得授权，默认保留正在工作的 Wi-Fi，避免自动启用 USB 服务、改变路由、服务顺序或 DNS。获准配置时，先记录原网口启停、地址模式、IPv6、网关、DNS、服务顺序及 HTTPS 基线。优先保留 Wi-Fi 的上网配置，在启用 USB 前将 USB 设为已确认空闲的 `192.168.123.x/24`，留空网关和 DNS，确保 USB 无 IPv6 默认路由，再启用并同时验收。任一项失败，恢复本次改动前的配置并复测 Wi-Fi。需要 macOS 管理员认证时由用户在本机授权界面操作。

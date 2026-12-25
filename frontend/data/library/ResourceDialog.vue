@@ -1,4 +1,5 @@
 <script setup>
+import Button from '../../shared/ui/Button.vue'
 import {computed,inject,nextTick,ref,shallowRef,watch} from 'vue'
 import {SvgIcon,sensorRequest} from '../../app/workspace.js'
 import {bytes,group} from './library.js'
@@ -168,27 +169,27 @@ async function submit(operation){
 <template>
 <dialog ref="dialog" class="ws-modal dcModal" :aria-label="labels[op]" @cancel="busy&&$event.preventDefault()">
   <div class="ws-heading"><h2>{{ labels[op] }}</h2>
-    <button class="ws-tool" aria-label="关闭" :disabled="busy" @click="dialog.close()"><SvgIcon name="close"/></button>
+    <Button variant="ghost" size="icon-sm" class="ws-tool" aria-label="关闭" :disabled="busy" @click="dialog.close()"><SvgIcon name="close"/></Button>
   </div>
   <template v-if="op==='import'">
     <div class="dcDrop" @dragover.prevent @drop.prevent="add($event.dataTransfer.files)">
       <div role="status">{{ progress||(groups.size?'已选择 '+groups.size+' 组资源':'拖入录包、地图、点云或仿真记录') }}</div>
       <input type="file" hidden multiple ref="files" @change="add(files.files);files.value=''">
       <input type="file" hidden multiple webkitdirectory ref="folders" @change="add(folders.files);folders.value=''">
-      <button class="ws-action" :disabled="busy" @click="files.click()">选择文件</button>
-      <button class="ws-action" :disabled="busy" @click="folders.click()">选择文件夹</button>
+      <Button variant="outline" size="sm" class="ws-action" :disabled="busy" @click="files.click()">选择文件</Button>
+      <Button variant="outline" size="sm" class="ws-action" :disabled="busy" @click="folders.click()">选择文件夹</Button>
     </div>
     <div v-for="[key,list] in groups" :key="key" class="dcLine">
       <span>{{ key }} · {{ list.length }} 个文件</span><small>{{ total(list) }}</small>
-      <button class="ws-tool" aria-label="移除" :disabled="busy" @click="groups.delete(key)"><SvgIcon name="close"/></button>
+      <Button variant="ghost" size="icon-sm" class="ws-tool" aria-label="移除" :disabled="busy" @click="groups.delete(key)"><SvgIcon name="close"/></Button>
     </div>
     <label class="dcDuplicate"><input type="checkbox" v-model="keep" :disabled="busy"> 同名时保留两份</label>
   </template>
   <template v-else-if="op==='configure'">
     <b>新资源存储目录</b><input class="ws-field" ref="input" aria-label="存储目录" v-model="value">
-    <dl><dt>资源总量</dt><dd>{{ bytes(storage.used) }}</dd><dt>当前磁盘可用</dt><dd>{{ bytes(storage.free) }}</dd>
+    <dl><dt>资源占用</dt><dd>{{ bytes(storage.used) }}</dd><dt>当前磁盘可用</dt><dd>{{ bytes(storage.free) }}</dd>
       <dt>索引缓存</dt><dd>{{ bytes(storage.cache) }}</dd></dl>
-    <button class="ws-action" :disabled="busy" @click="submit('clear')">清理索引和导出缓存</button>
+    <Button variant="outline" size="sm" class="ws-action" :disabled="busy" @click="submit('clear')">清理索引和导出缓存</Button>
   </template>
   <template v-else-if="op==='classify'">
     <p>{{ name }}</p>
@@ -221,7 +222,7 @@ async function submit(operation){
     </div>
   </template>
   <div class="error" role="alert">{{ error }}</div>
-  <div class="dcActions"><button class="ws-action" :disabled="busy" @click="dialog.close()">取消</button>
-    <button class="dcPrimary" :class="{destructive:op==='purge'}" :disabled="!canSubmit" @click="submit(op)">{{ busy?'处理中…':accept }}</button></div>
+  <div class="dcActions"><Button variant="outline" size="sm" class="ws-action" :disabled="busy" @click="dialog.close()">取消</Button>
+    <Button size="sm" class="dcPrimary" :class="{destructive:op==='purge'}" :disabled="!canSubmit" @click="submit(op)">{{ busy?'处理中…':accept }}</Button></div>
 </dialog>
 </template>

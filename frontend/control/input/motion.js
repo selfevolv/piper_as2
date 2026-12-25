@@ -1,5 +1,5 @@
 import {shallowRef} from 'vue'
-import fallback from '../../../backend/control/teleop/motion.json' with {type:'json'}
+import fallback from '../../../workstation/control/teleop/motion.json' with {type:'json'}
 
 export const settled=frame=>[frame.speed,frame.yaw_rate].every(v=>Number.isFinite(v)&&Math.abs(v)<.02)
 

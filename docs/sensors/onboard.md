@@ -7,8 +7,8 @@
 在 Windows 仓库根目录运行。机器已部署，日常不需要重新安装。
 
 ```powershell
-$python = '.\.venv-webrtc\Scripts\python.exe'
-$tool = 'script/deployment/deploy-as2.py'
+$python = '.\.venvs\webrtc\Scripts\python.exe'
+$tool = 'scripts/deployment/deploy-as2.py'
 & $python $tool status
 & $python $tool pair --seconds 20
 & $python $tool record --seconds 30
@@ -52,7 +52,9 @@ sysctl net.core.rmem_max net.core.rmem_default net.ipv4.ipfrag_high_thresh
 
 工作台使用的常驻服务由 `& $python $tool install-slam` 单独更新，指向 `onboard-current`。仅在确认设备空闲后部署。运行 `& $python $tool verify-slam` 可检查固定地址、自启配置、主进程与持续心跳。现用 Orin 已移除 Docker 和旧 Zenoh 用户服务。录包与地图独立保存在 `recordings/` 和 `maps/`，更新服务不会替换这些目录。
 
-两种安装命令均在 Orin 上用 C++17、pkg-config、PCL 1.10 和 Eigen 编译 `preview.cpp`，先试编码再切换版本。预览进程在隔离域接收 FAST-LIO 的 `/cloud_registered`，以固定原点累积体素中心。每次发送一幅无颜色的 [PCL 八叉树独立帧](https://pointclouds.org/documentation/tutorials/compression.html)，携带分辨率和坐标边界。传输清单的 `encoding` 为 `pcl-octree`，`size` 是压缩字节数，`points` 是解码后的体素数。两条链路均校验 SHA-256，浏览器直接解码。预览采用有损量化，录包和最终 PCD 不经过预览编码器。
+两种安装命令均在 Orin 上用 C++17、pkg-config、PCL 1.10 和 Eigen 编译 `preview.cpp`，先试编码再切换版本。仅录制时，预览进程在隔离域接收 FAST-LIO 的 `/cloud_registered`，以固定原点累积体素中心。每次发送一幅无颜色的 [PCL 八叉树独立帧](https://pointclouds.org/documentation/tutorials/compression.html)，携带分辨率和坐标边界。传输清单的 `encoding` 为 `pcl-octree`，`size` 是压缩字节数，`points` 是解码后的体素数。两条链路均校验 SHA-256，浏览器直接解码。预览采用有损量化，录包和最终 PCD 不经过预览编码器。
+
+**实时清理动态点** 在「采集建图」的「实时建图」下默认开启，可在开始前关闭，采集中锁定。关闭后预览累积配准点云，最终建图仍执行完整清理。旧机载服务未提供此选项时隐藏开关。开启后，独立进程从同一份临时文件读取 FAST-LIO 去畸变的 `/cloud_registered_body`。每帧和 `/Odometry` 严格同戳，按固定位姿外参换算雷达原点。DUFOMap 逐帧更新，按原预览节奏重新分类历史体素并对静态格心做 SOR。每次发送完整的 PCL 快照，接收端直接替换，允许历史点消失。预览与最终精修分开，预览以里程计为准，最终地图使用 RTAB-Map 优化后的观测重新清理。若预览提示异常，检查机载服务日志。原始录包和精修输入独立保留。
 
 `stage-lio` 从 Windows 上的 Git 对象导出锁定的 [Hesai FAST-LIO ROS2](https://github.com/HesaiTechnology-Spatial-Perception/FAST_LIO_Hesai/tree/2783882405484c0c852eaffc3b07b26d1fff2556) 和 [ikd-Tree](https://github.com/hku-mars/ikd-Tree/tree/e2e3f4e9d3b95a9e66b1ba83dc98d4a05ed8a3c4)，包含原始许可声明。不会覆盖现有源码。根据本机 Foxy 环境调整 tf2_ros、PCL filters、Trigger 回调和隔离回放的订阅可靠性。单线程低优先级构建，限制编译进程虚拟地址空间。首次部署先手工上传同版本源码，之后补充了自动打包命令，已在电脑上验证归档生成。
 
@@ -65,7 +67,7 @@ sysctl net.core.rmem_max net.core.rmem_default net.ipv4.ipfrag_high_thresh
 
 ## 机体状态联合录制（本地开发版，尚未部署）
 
-先用 `script/deployment/deploy-as2.py inspect-sensors` 只读检查固定 SSH 别名对应的 Orin。只列出指定 ROS 工作空间和配置目录内的候选路径及消息接口，未找到不能排除其他位置。核对配置时要确认父子帧和变换方向，FAST-LIO 的雷达与 IMU 参数不能直接当作 base_link 安装外参。
+先用 `scripts/deployment/deploy-as2.py inspect-sensors` 只读检查固定 SSH 别名对应的 Orin。只列出指定 ROS 工作空间和配置目录内的候选路径及消息接口，未找到不能排除其他位置。核对配置时要确认父子帧和变换方向，FAST-LIO 的雷达与 IMU 参数不能直接当作 base_link 安装外参。
 
 在新版本部署后，`body --seconds 20` 用于静止试录，`arm-body` 沿用原有拔线触发逻辑，固定 120 秒，SSH 中断也可能触发。两者均不控制运动。原 paced 和 arm 继续只录双流。body 在域 0 订阅以下内容。
 
@@ -80,7 +82,7 @@ sysctl net.core.rmem_max net.core.rmem_default net.ipv4.ipfrag_high_thresh
 
 网页 DDS 和桥接录制可勾选已订阅且有样本的上述状态及对应高频话题，WebRTC 不生成原始 CDR。低层消息也带遥控器原始字段，录包留在本机。网页预览仍以雷达为主。新版服务需重新加载 Python 代码后生效。
 
-在 Windows 端使用 `.\.venv-dds310\Scripts\python.exe -B script/data/body_inventory.py <录包.db3>` 检查接收频率、缺流、异常四元数、tick 变化、零时间戳、足端力非零样本以及 TF 帧对。报告不会假定两个时钟已对齐。再用 script/verification/onboard_timing.py 对比双流基线。
+在 Windows 端使用 `.\.venvs\dds310\Scripts\python.exe -B scripts/data/body_inventory.py <录包.db3>` 检查接收频率、缺流、异常四元数、tick 变化、零时间戳、足端力非零样本以及 TF 帧对。报告不会假定两个时钟已对齐。再用 scripts/verification/onboard_timing.py 对比双流基线。
 
 ## 前置单目与激光联合建图（实验）
 
@@ -93,7 +95,7 @@ Orin 系统 Python 需能导入 cv2、gi 和 Gst 1.0，GStreamer 需提供 udpsr
 将配置设为 {"capture_only":true} 并使用机载仅录制模式。让棋盘在画面中央、边缘和四角以不同倾角出现。录包旁的 recordings/record-<任务号>.camera.sqlite 保存解码后重新编码的 JPEG、展示时间及配置快照。视频库留在机载盘，地图同步不含原视频。用支持 findChessboardCornersSB 的 OpenCV 在电脑上运行以下命令，列数和行数均指内角点。
 
 ~~~text
-python script/mapping/calibrate_front.py <列数> <行数> <录制文件.camera.sqlite 或多张原始图片>
+python scripts/mapping/calibrate_front.py <列数> <行数> <录制文件.camera.sqlite 或多张原始图片>
 ~~~
 
 检查逐视角重投影误差，并用留出的图像核对边缘。只有内参的结果还缺少相机到雷达的刚体变换及时间标定。完整 JSON 使用以下字段，复算单次录包时可用同目录的 record-<任务号>.camera.json 覆盖快照。

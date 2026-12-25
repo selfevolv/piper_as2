@@ -1,4 +1,7 @@
 <script setup>
+import Switch from '../../shared/ui/Switch.vue'
+import Input from '../../shared/ui/Input.vue'
+import Button from '../../shared/ui/Button.vue'
 import {ref,watch} from 'vue'
 import MapAlignment from './MapAlignment.vue'
 const degrees=ref('auto'),editing=ref(false)
@@ -15,23 +18,23 @@ function save(event){
 
 <template>
   <div v-if="alignId&&!saved" class="orientation">
-    <label><input type="checkbox" :checked="degrees==='auto'" :disabled="busy" @change="degrees=$event.target.checked?'auto':0"> 自动转正</label>
-    <button type="button" :disabled="busy" @click="editing=true">{{ degrees==='auto'?'预览与调角':degrees+'° · 调角' }}</button>
+    <label><Switch :model-value="degrees==='auto'" :disabled="busy" @update:model-value="degrees=$event?'auto':0"/> 自动转正</label>
+    <Button variant="outline" size="sm" type="button" :disabled="busy" @click="editing=true">{{ degrees==='auto'?'预览与调角':degrees+'° · 调角' }}</Button>
     <MapAlignment v-if="editing" :id="alignId" :initial="degrees" @close="editing=false" @apply="degrees=$event;editing=false"/>
   </div>
   <div class="mapSaveRow">
     <label for="mapName">地图名称</label>
-    <input id="mapName" v-model="name" maxlength="50" :readonly="saved" :disabled="busy" autocomplete="off"
-           :title="name" placeholder="输入地图名称" @keydown.enter="save">
+    <Input id="mapName" v-model="name" maxlength="50" :readonly="saved" :disabled="busy" autocomplete="off"
+           :title="name" placeholder="输入地图名称" @keydown.enter="save"/>
     <span v-if="saved" role="status">已保存</span>
-    <button v-else id="mapSave" type="button" :disabled="busy||!name.trim()" @click="save">{{ busy?'保存中…':'保存地图' }}</button>
+    <Button size="sm" v-else id="mapSave" type="button" :disabled="busy||!name.trim()" @click="save">{{ busy?'保存中…':'保存地图' }}</Button>
   </div>
 </template>
 
 <style scoped>
 .orientation,.orientation label{display:flex;align-items:center;justify-content:space-between;gap:6px;font-size:13px}
-.orientation button{background:none;border:0;color:var(--brand);font:inherit;cursor:pointer}
-.orientation label input[type=checkbox]{width:auto;height:auto}
+.orientation button[data-slot=button]{background:none;border:0;color:var(--brand);font:inherit;cursor:pointer}
+#mapSide .mapSettings .orientation label{display:flex;margin:0}
 .mapSaveRow{
   display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:8px;align-items:center;
   font-size:13px;min-width:0;color:var(--muted);margin:10px 0

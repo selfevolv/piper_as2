@@ -1,6 +1,6 @@
 # 宇树 AS2 C++ 隔离仿真
 
-仅用于本机 WSL 试验。网页仿真任务通过 `ros2_ws/bench/run-unitree.sh mission` 使用 C++ 底座。平面底座仍可用于对照。运行入口 `ros2_ws/bench/run-unitree.sh` 为 ROS 2 和 SDK2 创建只有 lo 的独立网络命名空间。网页 ROS 2 使用域 75，评测使用域 76，C++ SDK2 使用域 102。SDK2 的 libddsc 与 ROS 2 分属两个进程。不需要网卡、真实设备、机器人地址或机载服务。
+仅用于本机 WSL 试验。网页仿真任务通过 `simulation/bench/run-unitree.sh mission` 使用 C++ 底座。平面底座仍可用于对照。运行入口 `simulation/bench/run-unitree.sh` 为 ROS 2 和 SDK2 创建只有 lo 的独立网络命名空间。网页 ROS 2 使用域 75，评测使用域 76，C++ SDK2 使用域 102。SDK2 的 libddsc 与 ROS 2 分属两个进程。不需要网卡、真实设备、机器人地址或机载服务。
 
 ## 构建
 
@@ -11,7 +11,7 @@
 | .cache/unitree-mujoco-official | [unitree_mujoco](https://github.com/unitreerobotics/unitree_mujoco/tree/1eb6642e3f3fdfb7fb13a9794fd6a2dd93ea0e7d/simulate) | 1eb6642e3f3fdfb7fb13a9794fd6a2dd93ea0e7d |
 | .cache/unitree-sdk2-cpp | [unitree_sdk2](https://github.com/unitreerobotics/unitree_sdk2/tree/b7fec6020eb93d4c059a6edf19905e12a75a8d3d) | b7fec6020eb93d4c059a6edf19905e12a75a8d3d |
 
-本机需要已有 [Walk 策略适配器](../../ros2_ws/src/as2_localization/as2_localization/as2_walk.py)、本地策略包 `.cache/as2-offline-policy/walk.zip`。权重不随仓库分发。将 ONNX Runtime 的 CPU 版本装在独立目录，避免替换 ROS 的 NumPy。临时目录清理后需重建。此机的编译器及 sysroot 在 /tmp/as2-timing-check/sys。
+本机需要已有 [Walk 策略适配器](../../simulation/src/as2_localization/as2_localization/as2_walk.py)、本地策略包 `.cache/as2-offline-policy/walk.zip`。权重不随仓库分发。将 ONNX Runtime 的 CPU 版本装在独立目录，避免替换 ROS 的 NumPy。临时目录清理后需重建。此机的编译器及 sysroot 在 /tmp/as2-timing-check/sys。
 
 ```bash
 export AS2_UNITREE_PREFIX=/tmp/as2-unitree-cpp
@@ -19,16 +19,16 @@ p=$HOME/.local/share/as2-ros/lyrical/current/ros
 "$p/bin/python" -m pip install --no-deps --target "$AS2_UNITREE_PREFIX/python" onnxruntime==1.32.0
 sys=/tmp/as2-timing-check/sys
 CXX="$sys/usr/bin/x86_64-linux-gnu-g++-13" LD_LIBRARY_PATH="$sys/usr/lib/x86_64-linux-gnu" \
-  bash ros2_ws/build/build-unitree.sh --sysroot="$sys" -Wl,-rpath-link,/usr/lib/x86_64-linux-gnu
-bash ros2_ws/bench/run-unitree.sh response
+  bash simulation/build/build-unitree.sh --sysroot="$sys" -Wl,-rpath-link,/usr/lib/x86_64-linux-gnu
+bash simulation/bench/run-unitree.sh response
 unset AS2_MEMORY_DIR AS2_SAM_SURVEY AS2_EKF
-bash ros2_ws/bench/run-unitree.sh T01 T12
+bash simulation/bench/run-unitree.sh T01 T12
 # 以下为独立实验
 export AS2_NAV_PROFILE=experimental AS2_RTAB_SURVEY=1 AS2_MPPI_TIMING=1
-bash ros2_ws/bench/run-unitree.sh --handoff T09
-bash ros2_ws/bench/run-unitree.sh T01
-AS2_EKF=lio bash ros2_ws/bench/run-unitree.sh T01
-AS2_EKF=fusion bash ros2_ws/bench/run-unitree.sh T01
+bash simulation/bench/run-unitree.sh --handoff T09
+bash simulation/bench/run-unitree.sh T01
+AS2_EKF=lio bash simulation/bench/run-unitree.sh T01
+AS2_EKF=fusion bash simulation/bench/run-unitree.sh T01
 ```
 
 ## 数据链路与验证边界

@@ -1,4 +1,6 @@
 <script setup>
+import {FolderOpen, RotateCcw, Layers, Play, Pause, ArrowUpFromLine} from '@lucide/vue'
+import Button from '../../shared/ui/Button.vue'
 import '../../shared/styles/foundation.css'
 import {computed, ref, shallowRef, useTemplateRef, watchEffect, onMounted, onBeforeUnmount} from 'vue'
 import {useResizeObserver} from '@vueuse/core'
@@ -184,17 +186,17 @@ onBeforeUnmount(() => {
     <span id="status" role="status" :data-state="state">{{ status[0] }}</span>
     <div>
       <input id="files" ref="files" @change="select" type="file" accept=".ply,.json" multiple hidden>
-      <button id="load" :disabled="state==='error'" @click="choose" title="同时选择 map.ply 和 trajectory.json">导入地图</button>
-      <button id="return" :hidden="!local||!!embedded" @click="resume">退出回放</button>
-      <button id="reset" :disabled="state==='error'" @click="renderer.reset(local&&!local.lio)" type="button">重置视角</button>
+      <Button size="sm" id="load" :disabled="state==='error'" @click="choose" title="同时选择 map.ply 和 trajectory.json"><FolderOpen/>导入地图</Button>
+      <Button variant="outline" size="sm" id="return" :hidden="!local||!!embedded" @click="resume">退出回放</Button>
+      <Button variant="outline" size="sm" id="reset" :disabled="state==='error'" @click="renderer.reset(local&&!local.lio)" type="button"><RotateCcw/>重置视角</Button>
     </div>
     <div id="warning" role="alert" :hidden="!warning">{{ warning }}</div>
     <div id="replay" v-if="local">
-      <button id="play" @click="toggle">{{ playing ? "暂停" : "播放" }}</button>
+      <Button size="sm" id="play" @click="toggle"><Pause v-if="playing"/><Play v-else/>{{ playing ? "暂停" : "播放" }}</Button>
       <input type="range" id="frame" min="0" :max="local.poses.length-1" :value="frame" @input="seek($event.target.valueAsNumber)" aria-label="定位帧">
       <output id="progress" for="frame">{{ progress }}</output>
-      <button id="top" @click="renderer.top()">俯视</button>
-      <button id="slice" :hidden="!local.lio" @click="sliced=!sliced">{{ sliced ? "显示顶面" : "隐藏顶面" }}</button>
+      <Button variant="outline" size="sm" id="top" @click="renderer.top()"><ArrowUpFromLine/>俯视</Button>
+      <Button variant="outline" size="sm" id="slice" :hidden="!local.lio" @click="sliced=!sliced"><Layers/>{{ sliced ? "显示顶面" : "隐藏顶面" }}</Button>
       <div id="metrics">{{ metrics }}</div>
     </div>
   </header>
@@ -214,11 +216,17 @@ onBeforeUnmount(() => {
 </template>
 
 <style>
-  :root { color-scheme: dark; font: 14px/1.5 var(--ui-font); background: #111b2b; color: #e7edf8; }
+  :root {
+    --panel:#232a35;--ink:#ebeff6;--tint:#203454;--accent:#91bdff;--edge:#384151;
+    color-scheme: dark; font: 14px/1.5 var(--ui-font); background: #111b2b; color: #e7edf8; }
   * { box-sizing: border-box; }
   body { margin: 0; min-height: 100dvh; display: grid; grid-template-rows: auto minmax(0, 1fr) auto; }
-  header, footer { display: flex; align-items: center; justify-content: space-between; gap: 8px 22px; flex-wrap: wrap; padding: 9px clamp(14px, 1.55vw, 24px); background: #172337; }
-  header { border-bottom: 1px solid #36465a; }
+  header, footer { display: flex; align-items: center; justify-content: space-between; gap: 8px 22px; flex-wrap: wrap; padding: 9px clamp(14px, 1.55vw, 24px); background: #171b22; }
+  header { border-bottom:1px solid var(--edge); padding-block:12px; }
+  header #status { border-radius:16px; padding:4px 11px; background:var(--panel); }
+  header #replay { border-top:1px solid var(--edge); padding-top:10px; }
+  header #replay #metrics:empty { display:none; }
+  header #replay #metrics { color:#a2afc2; font-size:12px; }
   h1 { font-size: 18px; margin: 0; font-weight: 650; white-space: nowrap; }
   header div, #replay { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
   [hidden] { display: none !important; }
@@ -231,9 +239,6 @@ onBeforeUnmount(() => {
   #status::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: #efbf7c; }
   #status[data-state="live"]::before { background: #78d7b6; }
   #status[data-state="error"]::before, #status[data-state="stale"]::before { background: #f29e98; }
-  button { min-height: var(--control-height); padding: 0 12px; border: 1px solid #485e76; background: #24364d; color: inherit; border-radius: var(--control-radius); font: 500 13px var(--ui-font); cursor: pointer; }
-  button:enabled:hover { background: #344c66; }
-  button:disabled { color:#a0afc3;cursor:default;opacity:.7 }
   #status { margin-right:auto;font-size:13px }
   #warning { font-size:13px;overflow-wrap:anywhere }
   :focus-visible { outline: 2px solid #7edadb; outline-offset: -2px; }

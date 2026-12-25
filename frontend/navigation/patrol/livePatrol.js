@@ -7,7 +7,7 @@ export function startPatrol(mapId,points,loops,{returnHome,pose}){
   if(loops!==1)body.loops=loops
   if(returnHome){
     if(!pose)throw Error('等待机载定位后可设置返航')
-    body.returnPose=pose
+    body.returnPose=[...pose]
   }
   return body
 }

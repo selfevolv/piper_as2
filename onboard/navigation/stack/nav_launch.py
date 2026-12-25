@@ -5,8 +5,6 @@ import json
 import os
 from pathlib import Path
 import re
-import signal
-import subprocess
 
 
 NODES = [('nav2_map_server','map_server'), ('nav2_planner','planner_server'),
@@ -95,7 +93,7 @@ def normalize(config, directory, source, prefixes):
 
 
 class NavLauncher:
-    """Attach to the spinning bridge node. The parent owns localization startup."""
+    """Attach to the spinning supervisor node. The parent owns localization startup."""
     def __init__(self,node,parameters=None,manifest=None,remappings=None):
         from nav2_msgs.action import NavigateToPose
         from rclpy.action import ActionClient
@@ -113,12 +111,23 @@ class NavLauncher:
         self.buffer = Buffer()
         self.listener = TransformListener(self.buffer,node)
         self.localization = {}
+        self.perception = self.driver = {}
+        self.fused_ns = None
+        if os.environ.get('AS2_NAV_RECOVERY') == '1':
+            from std_msgs.msg import Header
+            node.create_subscription(Header, '/as2_scan/fused', self.fused, 1)
+        for topic, field in [('perception', 'perception'), ('drive_state', 'driver')]:
+            node.create_subscription(String, '/as2_nav/'+topic,
+                                     lambda msg, key=field: self.receive(msg, key), 10)
         node.create_subscription(String,'/as2_nav/localization',self.receive,10)
 
-    def receive(self,msg):
+    def fused(self, msg):
+        self.fused_ns = msg.stamp.sec * 10**9 + msg.stamp.nanosec
+
+    def receive(self,msg,field="localization"):
         try: value = json.loads(msg.data)
         except (ValueError,TypeError):return
-        if isinstance(value,dict):self.localization = value
+        if isinstance(value,dict):setattr(self,field,value)
 
     def __call__(self, directory):
         if not Path(directory, 'map.yaml').is_file():
@@ -130,58 +139,15 @@ class NavLauncher:
         return NativeRuntime(self, directory, config, binaries)
 
 
-class Processes:
-    """Frontend scripts own process groups. Native Nav2 binaries are direct children."""
-
-    def __init__(self, directory, *, groups=False):
-        self.directory = Path(directory)
-        self.groups = groups
-        self.children = []
-
-    def start(self, name, args, env=None):
-        with (self.directory / (name + '.log')).open('ab') as log:
-            child = subprocess.Popen(
-                args, env=env, stdout=log, stderr=subprocess.STDOUT, start_new_session=self.groups
-            )
-        self.children.append((name, child))
-
-    def failure(self):
-        for name, child in self.children:
-            code = child.poll()
-            if code is not None:
-                return f'{name} exited ({code})'
-        return ''
-
-    def close(self):
-        for _, child in reversed(self.children):
-            if self.groups:
-                try:
-                    os.killpg(child.pid, signal.SIGINT)
-                except ProcessLookupError:
-                    pass
-            elif child.poll() is None:
-                child.send_signal(signal.SIGINT)
-        for _, child in reversed(self.children):
-            try:
-                child.wait(timeout=5.0)
-            except subprocess.TimeoutExpired:
-                if self.groups:
-                    try:
-                        os.killpg(child.pid, signal.SIGKILL)
-                    except ProcessLookupError:
-                        pass
-                else:
-                    child.kill()
-                child.wait()
-        self.children.clear()
-
-
 class NativeRuntime:
     def __init__(self, launcher, directory, config, binaries):
         import yaml
+        from lifecycle_process import Processes
         from lifecycle_msgs.srv import GetState
 
         self.launcher = launcher
+        local = config.get('local_costmap', {}).get('local_costmap', {}).get('ros__parameters', {})
+        self.transform_tolerance = local.get('transform_tolerance')
         self.processes = Processes(directory)
         self.clients, self.pending, self.states = {}, {}, {}
         self.closed = False
@@ -204,12 +170,14 @@ class NativeRuntime:
 
         if self.closed:
             return dict(phase='error', error='导航运行已关闭')
-        failure = self.processes.failure()
+        failure = self.processes.exited()
         if failure:
-            return dict(phase='error', error=failure)
+            return dict(phase='error', error=failure['error'], exited=failure)
         for name, client in self.clients.items():
             if not client.service_is_ready():
                 self.states[name] = None
+                if name in self.pending:
+                    self.pending.pop(name).cancel()
                 continue
             future = self.pending.get(name)
             if future is not None and future.done():

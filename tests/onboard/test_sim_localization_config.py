@@ -12,7 +12,7 @@ import numpy as np
 import yaml
 
 ROOT = Path(__file__).resolve().parents[2]
-sys.path.append(str(ROOT / "ros2_ws/src/as2_localization"))
+sys.path.append(str(ROOT / "simulation/src/as2_localization"))
 sys.path.append(str(ROOT / "onboard/mapping/localization"))
 from as2_localization import localization_config as config
 from nav_localization import Registration, planar

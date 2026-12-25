@@ -1,0 +1,11 @@
+frame,point,x_mm,y_mm,basis
+rail_mid,left_front,60,76,manual_dimension_chain
+rail_mid,left_middle,0,76,manual_dimension_chain
+rail_mid,left_rear,-60,76,manual_dimension_chain
+rail_mid,right_front,60,-76,manual_dimension_chain
+rail_mid,right_middle,0,-76,manual_dimension_chain
+rail_mid,right_rear,-60,-76,manual_dimension_chain
+piper_base_link,h1,-40,35,mesh_section_z2
+piper_base_link,h2,-40,-35,mesh_section_z2
+piper_base_link,h3,30,35,mesh_section_z2
+piper_base_link,h4,30,-35,mesh_section_z2

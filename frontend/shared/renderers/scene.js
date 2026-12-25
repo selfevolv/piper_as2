@@ -2,7 +2,9 @@ import {watch} from 'vue'
 import {viewBackground} from './viewTheme.js'
 import {sceneResources} from './resources.js'
 import * as T from 'three'
+import {cloudPass} from './potree.js'
 import {voxelLayer} from './voxelLayer.js'
+import {cellSize,voxelGrid} from './sceneVoxels.js'
 import {previewLayout,exteriorView,interiorView,eyeBlocked} from './previewView.js'
 
 export function dragView(surface, move, zoom, hover) {
@@ -38,7 +40,11 @@ export function stage(dom, {fov=48, near=.02, far=240, pixels=1.7, bg}){
     if(lens.isPerspectiveCamera)lens.aspect=w/h
     lens.updateProjectionMatrix()
     position?.()
-    renderer.render(scene,lens)
+    if(world.cloudPass&&lens.layers.isEnabled(0)){
+      world.cloudPass.draw(lens,world.enhanced)
+      renderer.autoClear=false
+      try{renderer.render(scene,lens)}finally{renderer.autoClear=true}
+    }else renderer.render(scene,lens)
   }
   let observer, frame
   function onResize(redraw, extra) {
@@ -53,11 +59,13 @@ export function stage(dom, {fov=48, near=.02, far=240, pixels=1.7, bg}){
     observer?.disconnect()
     cancelAnimationFrame(frame)
     for(const resource of sceneResources(scene))resource.dispose()
+    world.cloudPass?.dispose()
     renderer.dispose()
     renderer.forceContextLoss()
     canvas.remove()
   }
-  return {dom,canvas,scene,camera,renderer,draw,onResize,dispose}
+  const world={dom,canvas,scene,camera,renderer,draw,onResize,dispose,enhanced:true}
+  return world
 }
 
 export function groundGrid(scene,size,steps,major,minor,z=0){
@@ -147,28 +155,50 @@ export function pointLayer(scene,size,heightColor){
   }
 }
 
-// Only a PCL preview has a measured cell size. Keep legacy XYZ and saved
-// clouds as points, even when switching formats in an existing view.
-export function mapLayer({scene,renderer},size,heightColor){
-  const points=pointLayer(scene,size,heightColor),cells=voxelLayer(scene)
-  return {
-    paint(xyz,step=0,rgb=xyz?.rgb){
-      cells.paint(xyz,step)
-      points(step>0?null:xyz,3,false,rgb)
+export function mapLayer(world){
+  const {renderer}=world
+  const scene=new T.Scene()
+  const cells=voxelLayer(scene)
+  let pass
+  world.cloudPass={
+    draw(camera,enhanced){
+      pass??=cloudPass(renderer,scene)
+      pass.draw(camera,enhanced)
     },
-    cut(z){
-      renderer.clippingPlanes=z==null?[]:[new T.Plane(new T.Vector3(0,0,-1),z)]
-      cells.cut(z)
+    dispose(){
+      pass?.dispose()
+      for(const resource of sceneResources(scene))resource.dispose()
     }
+  }
+  return {
+    scene,
+    paint(xyz,step=0,rgb=xyz?.rgb,layout){
+      if(step>0 || !xyz?.length)return cells.paint(xyz,step)
+      const grid=voxelGrid()
+      const colors=rgb&&new Float32Array(rgb.length)
+      // Keep the first sample's color for each occupied cell.
+      grid.accumulate(xyz,0,colors && ((offset,i)=>{
+        colors[offset]=rgb[i]
+        colors[offset+1]=rgb[i+1]
+        colors[offset+2]=rgb[i+2]
+      }))
+      const {lo,hi}=layout??previewLayout(xyz,0,false)
+      cells.paint(grid.xyz,cellSize,0,colors?.subarray(0,grid.length),[lo[2],Math.max(lo[2]+.01,hi[2])])
+    },
+    cut:cells.cut
   }
 }
 
-export function lidar(host,{cumulative=false,capture}={}){
+export function lidar(host,{cumulative=false,capture,project}={}){
   const world=stage(host,capture?{}:{bg:viewBackground.value})
   const {dom,scene,camera,draw,onResize,dispose}=world
   const grid=groundGrid(scene,24,24,0x446281,0x233950,-.31)
+  grid.material.transparent=true
+  grid.material.opacity=.38
+  grid.material.depthWrite=false
   const axes=new T.AxesHelper(.45)
   scene.add(axes)
+  const route=cumulative&&!capture?trajectory(scene,0x57e4ff):null
   const top=capture?new T.OrthographicCamera():null
   if(capture){
     // Layer zero contains the returns, regardless of the preview encoding.
@@ -176,18 +206,13 @@ export function lidar(host,{cumulative=false,capture}={}){
     axes.layers.set(1)
   }
   function tint(c,z){
-    if(layout?.cameraInit){
-      // Match the preview legend (orange below, violet above) across the
-      // room's height range, independent of the current display cut.
-      const h=(z-layout.lo[2])/Math.max(.01,layout.hi[2]-layout.lo[2])
-      return c.setHSL(.04+.73*T.MathUtils.clamp(h,0,1),.94,.55)
-    }
     return c.setHSL(.63-.6*T.MathUtils.clamp((z+.45)/2.1,0,1),.94,.55)
   }
-  const map=cumulative?mapLayer(world,1.7,tint):null
+  const map=cumulative?mapLayer(world):null
   const points=cumulative?null:pointLayer(scene,2.2,tint)
   const focus=new T.Vector3()
   const bounds=cumulative?new T.Box3():null
+  let robotHeading=null
   let autoFit=cumulative,inside=false,layout,cutMode='auto'
   if(cumulative){
     const manual=()=>{autoFit=false}
@@ -225,7 +250,7 @@ export function lidar(host,{cumulative=false,capture}={}){
       controls.radius=T.MathUtils.clamp(controls.radius,1,7.2)
       camera.fov=T.MathUtils.radToDeg(2*Math.atan(controls.radius/5.5))
       camera.position.copy(focus)
-      camera.lookAt(controls.offset(1).add(focus))
+      camera.lookAt(controls.offset(1,robotHeading??0).add(focus))
     }else{
       camera.near=.02
       camera.fov=48
@@ -233,6 +258,7 @@ export function lidar(host,{cumulative=false,capture}={}){
       camera.lookAt(focus)
     }
     draw(null,lens)
+    project?.(lens,dom.clientWidth,dom.clientHeight)
     capture?.project(lens,dom.clientWidth,dom.clientHeight)
   }
   function cutZ(){return cutMode==='auto'?layout?.cut??null:cutMode}
@@ -250,20 +276,28 @@ export function lidar(host,{cumulative=false,capture}={}){
   function reset(){
     if(!cumulative){focus.set(0,0,0);controls.reset();return}
     inside=false
+    robotHeading=null
     autoFit=true
     cutMode='auto'
     map.cut(cutZ())
     frame()
   }
-  function enter(){
-    const pose=layout&&interiorView(layout)
+  function followRobot({position,heading}){
+    focus.fromArray(position)
+    robotHeading=heading
+    view()
+  }
+  function enter(robot){
+    const pose=layout&&(robot??interiorView(layout))
     if(!pose)return false
     inside=true
     autoFit=false
     cutMode=null
     map.cut(null)
     focus.fromArray(pose.position)
-    controls.reset([pose.heading,-.18,4.8])
+    robotHeading=robot?.heading??null
+    // Orbit angles are relative to the live heading. Start level at 55° vertical FOV.
+    controls.reset(robot?[0,0,5.5*Math.tan(T.MathUtils.degToRad(55/2))]:[pose.heading,-.18,4.8])
     return true
   }
   dom.oncontextmenu=e=>e.preventDefault()
@@ -276,19 +310,26 @@ export function lidar(host,{cumulative=false,capture}={}){
   })
   const viewer={zoom(factor){autoFit=false;controls.zoom(factor)},reset,dispose(){stopTheme?.();dispose()}}
   if(cumulative)return {
-    ...viewer,bounds,inside:enter,refresh:frame,
+    attach(object){
+      scene.add(object)
+      view()
+      return ()=>scene.remove(object)
+    },
+    track(path){route?.(path)},
+    enhance(on){world.enhanced=on;view()},
+    ...viewer,bounds,inside:enter,followRobot,refresh:frame,
     get interior(){return inside},
     get cutZ(){return cutZ()},
     get autoCut(){return layout?.cut??null},
     cut(z){cutMode=z;map.cut(cutZ());frame()},
     paint({xyz,step=0,cameraInit}){
       layout=previewLayout(xyz,step,cameraInit)
-      map.paint(layout.xyz,step,xyz.rgb)
+      map.paint(layout.xyz,step,xyz.rgb,layout)
       bounds.setFromArray(layout.xyz).expandByScalar(step/2)
       grid.position.z=layout.lo[2]-.02
       if(typeof cutMode==='number'&&(cutMode<=bounds.min.z||cutMode>=bounds.max.z))cutMode='auto'
       map.cut(cutZ())
-      if(inside&&(!layout.cameraInit||eyeBlocked(layout,focus.toArray()))){
+      if(inside&&robotHeading===null&&eyeBlocked(layout,focus.toArray())){
         if(!enter())reset()
         return
       }

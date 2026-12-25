@@ -1,4 +1,5 @@
 <script setup>
+import Button from '../../shared/ui/Button.vue'
 import {computed, inject, ref, watch} from 'vue'
 
 const props=defineProps({panel:{type:Boolean,default:null}})
@@ -37,12 +38,12 @@ watch([speeds,speedLocked],()=>edit(null))
 
 <template>
   <div class="motionRates" role="group" aria-label="高级速度设置" @keydown.esc="edit(null)">
-    <button v-show="!panel" type="button" id="edit-speeds" :aria-expanded="!!draft" :disabled="speedLocked"
+    <Button size="sm" variant="ghost" v-show="!panel" type="button" id="edit-speeds" :aria-expanded="!!draft" :disabled="speedLocked"
       title="设置下一次手动移动的指令速度" @click="edit(draft ? null : speeds)">
       <svg v-if="panel!==null" viewBox="0 0 24 24" aria-hidden="true" stroke-linecap="round"><path d="M3 6h3m6 0h9M3 12h9m6 0h3M3 18h4m6 0h8"/><circle cx="9" cy="6" r="2.5"/><circle cx="15" cy="12" r="2.5"/><circle cx="10" cy="18" r="2.5"/></svg>
       <svg v-else viewBox="0 0 16 16" aria-hidden="true"><path d="m6 3 5 5-5 5"/></svg>
       高级设置<span v-if="custom && !draft">已自定义</span>
-    </button>
+    </Button>
     <template v-if="draft">
       <div v-if="panel" class="speed-caption">当前指令速度</div>
       <div class="speed-values">
@@ -66,9 +67,9 @@ watch([speeds,speedLocked],()=>edit(null))
       </div>
       <span v-if="invalid>=0" role="alert">{{ axes[invalid].label }}范围 {{ 10**-axes[invalid].digits }}–{{maximum[invalid]}} {{ axes[invalid].unit }}，最多 {{axes[invalid].digits}} 位小数</span>
       <div class="speedActions">
-        <button type="button" @click="edit(defaults)">恢复默认</button>
-        <button type="button" @click="edit(null)">取消</button>
-        <button type="button" id="apply-speeds" :disabled="invalid>=0 || speedLocked" @click="apply">应用</button>
+        <Button size="sm" variant="outline" type="button" @click="edit(defaults)">恢复默认</Button>
+        <Button size="sm" variant="ghost" type="button" @click="edit(null)">取消</Button>
+        <Button size="sm" type="button" id="apply-speeds" :disabled="invalid>=0 || speedLocked" @click="apply">应用</Button>
       </div>
     </template>
   </div>

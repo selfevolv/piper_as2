@@ -12,7 +12,7 @@ from onboard.perception.lidar.nav_perception import filter_echoes, load_echo_mas
 
 class StandingProfileTests(unittest.TestCase):
     def test_spherical_margin_and_grid_edges(self):
-        build = runpy.run_path(str(Path(__file__).resolve().parents[2]/'script/verification/standing-checkbase.py'))
+        build = runpy.run_path(str(Path(__file__).resolve().parents[2]/'scripts/verification/standing-checkbase.py'))
         edges = [[.16499, 0, 0], [-.16499, 0, 0], [0, .1, 0]]
         clouds = [np.array(edges + [[0, 0, .02*i]]) for i in range(1, 5)]
         mask = build['calibration'](clouds)
@@ -22,7 +22,7 @@ class StandingProfileTests(unittest.TestCase):
 
     def test_fixed_echo_only_and_unchanged_navigation(self):
         root = Path(__file__).resolve().parents[2]
-        build = runpy.run_path(str(root / 'script/verification/standing-checkbase.py'))
+        build = runpy.run_path(str(root / 'scripts/verification/standing-checkbase.py'))
         with tempfile.TemporaryDirectory() as tmp:
             folder = Path(tmp)
             reference = folder / 'reference.npz'

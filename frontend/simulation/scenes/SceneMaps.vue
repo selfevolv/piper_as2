@@ -1,5 +1,8 @@
 <script setup>
+import Button from '../../shared/ui/Button.vue'
+import Input from '../../shared/ui/Input.vue'
 import {ref,watch,onUnmounted} from 'vue'
+import {gridResolution} from './scenes.js'
 const props=defineProps({frame:Object,send:Function})
 const emit=defineEmits(['extend'])
 const rows=ref([]),error=ref(''),editing=ref(''),name=ref(''),remove=ref('')
@@ -61,40 +64,40 @@ async function change(op,mapId,network=false){
     <section v-for="m in rows" :key="m.mapId" :class="{chosen:m.mapId===frame.mapId}">
       <div class="summary">
         <canvas :ref="el=>thumbnail(el,m.mapId)"/>
-        <div><strong>{{m.name}}</strong><small>{{m.algorithm}} · {{m.resolution*100}} cm / 格</small></div>
+        <div><strong>{{m.name}}</strong><small>{{[m.algorithm,gridResolution(m.resolution)].filter(Boolean).join(' · ')}}</small></div>
       </div>
       <template v-if="m.network">
         <small v-if="m.network.ready">{{m.network.nodes}} 个节点 · {{m.network.roads}} 条道路 · {{m.network.revisits}} 处重访连接</small>
         <small v-if="m.network.error">{{m.network.error}}</small>
         <div>
           <small v-if="!m.network.available">未保存建图轨迹，仍可普通巡检</small>
-          <button v-else :disabled="m.network.pending" @click="expanded='';change('regenerate_network',m.mapId)">
+          <Button size="sm" variant="outline" v-else :disabled="m.network.pending" @click="expanded='';change('regenerate_network',m.mapId)">
             {{m.network.pending?'正在生成…':m.network.ready?'重新生成路网':'从轨迹生成路网'}}
-          </button>
-          <button v-if="m.network.ready" @click="expanded=expanded===m.mapId?'':m.mapId">{{expanded===m.mapId?'收起路网':'查看路网'}}</button>
-          <button v-if="m.network.ready" @click="change('load_map',m.mapId,true)">载入地图与路网</button>
-          <button v-if="frame.mapId===m.mapId && frame.networkActive" @click="change('load_map',m.mapId)">切回普通规划</button>
+          </Button>
+          <Button size="sm" variant="outline" v-if="m.network.ready" @click="expanded=expanded===m.mapId?'':m.mapId">{{expanded===m.mapId?'收起路网':'查看路网'}}</Button>
+          <Button size="sm" variant="outline" v-if="m.network.ready" @click="change('load_map',m.mapId,true)">载入地图与路网</Button>
+          <Button size="sm" variant="outline" v-if="frame.mapId===m.mapId && frame.networkActive" @click="change('load_map',m.mapId)">切回普通规划</Button>
         </div>
         <canvas v-if="expanded===m.mapId" class="roads" :ref="el=>thumbnail(el,m.mapId,true)"/>
       </template>
       <form v-if="editing===m.mapId" @submit.prevent="change('rename_map',m.mapId)">
-        <input aria-label="地图名称" v-model="name" maxlength="50" required>
-        <button>保存</button><button type="button" @click="editing=''">取消</button>
+        <Input aria-label="地图名称" v-model="name" maxlength="50" required/>
+        <Button size="sm" type="submit">保存</Button><Button size="sm" variant="ghost" type="button" @click="editing=''">取消</Button>
       </form>
       <div v-else-if="remove===m.mapId">
-        移入回收站？<button @click="change('delete_map',m.mapId)">确认删除</button><button @click="remove=''">取消</button>
+        移入回收站？<Button size="sm" variant="outline" @click="change('delete_map',m.mapId)">确认删除</Button><Button size="sm" variant="ghost" @click="remove=''">取消</Button>
       </div>
       <template v-else>
         <div>
-          <button v-if="frame.mapId!==m.mapId" @click="change('load_map',m.mapId)">载入查看</button>
+          <Button size="sm" variant="outline" v-if="frame.mapId!==m.mapId" @click="change('load_map',m.mapId)">载入查看</Button>
           <template v-else>
             <a href="/simulation#nav">{{frame.networkActive?'使用路网巡检':'使用此图巡检'}}</a>
-            <button v-if="m.extendable" @click="emit('extend',m.mapId)">继续建图</button>
+            <Button size="sm" variant="outline" v-if="m.extendable" @click="emit('extend',m.mapId)">继续建图</Button>
           </template>
         </div>
         <div>
-          <button @click="editing=m.mapId;name=m.name">重命名</button>
-          <button @click="remove=m.mapId">删除</button>
+          <Button size="sm" variant="outline" @click="editing=m.mapId;name=m.name">重命名</Button>
+          <Button size="sm" variant="outline" @click="remove=m.mapId">删除</Button>
         </div>
       </template>
     </section>
@@ -102,13 +105,13 @@ async function change(op,mapId,network=false){
 </template>
 <style scoped>
 .library{display:grid;gap:10px;overflow:auto;max-height:48vh}
-section{border:1px solid #e1e8ee;border-radius:10px;padding:10px}
-section.chosen{border-color:#3872d4}
+section{border:1px solid var(--edge);border-radius:10px;padding:10px}
+section.chosen{border-color:var(--accent)}
 section>div,form{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:6px}
 .summary canvas{position:static!important;width:68px!important;height:58px!important;background:#152a3f;object-fit:contain;border-radius:5px}
 .roads{position:static!important;width:100%!important;height:auto!important;background:#152a3f}
 .summary div{flex:1;min-width:0;overflow-wrap:anywhere}
-small{display:block;margin-top:4px}
+small{display:block;margin-top:4px;color:var(--muted)}
 input{width:125px}
-a{color:#2056bc}
+a{color:var(--accent)}
 </style>

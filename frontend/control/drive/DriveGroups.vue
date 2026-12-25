@@ -1,4 +1,5 @@
 <script setup>
+import Button from '../../shared/ui/Button.vue'
 import {inject} from 'vue'
 import BodyPose from './BodyPose.vue'
 import MotionPad from '../input/MotionPad.vue'
@@ -13,16 +14,16 @@ const {poses} = inject('config')
   <div class="mode-picker" title="切换移动与姿态（V）" aria-keyshortcuts="V" role="group" aria-label="WASD 控制模式">
     <strong>WASD</strong>
     <div class="speed-options ws-switch">
-      <button type="button" id="mode-walk" :disabled="modeLocked" :aria-pressed="!control.poseMode" @click="changeMode(false)">{{ resetOnExit ? '复位后切回移动' : '移动' }}</button>
-      <button type="button" id="mode-pose" :disabled="modeLocked" :aria-pressed="control.poseMode" @click="changeMode(true)">姿态</button>
+      <Button size="sm" variant="ghost" type="button" id="mode-walk" :disabled="modeLocked" :aria-pressed="!control.poseMode" @click="changeMode(false)">{{ resetOnExit ? '复位后切回移动' : '移动' }}</Button>
+      <Button size="sm" variant="ghost" type="button" id="mode-pose" :disabled="modeLocked" :aria-pressed="control.poseMode" @click="changeMode(true)">姿态</Button>
     </div>
   </div>
   <div id="pose-picker" role="group" aria-label="姿态灵敏度" :hidden="!control.poseMode">
     <strong>灵敏度</strong>
     <div class="speed-options ws-switch">
-      <button v-for="(name, id) in {fine:'精细', normal:'标准', brisk:'灵敏'}" :key="id"
+      <Button size="sm" variant="ghost" v-for="(name, id) in {fine:'精细', normal:'标准', brisk:'灵敏'}" :key="id"
         type="button" :id="'pose-' + id" :disabled="speedLocked" :aria-pressed="control.pose === id"
-        @click="pickPose(id)">{{ name }}</button>
+        @click="pickPose(id)">{{ name }}</Button>
     </div>
     <span id="pose-limit" v-text="'每轴 ±' + (poses[control.pose].limit * 1.8 / Math.PI).toFixed(1) + '°'" aria-live="polite"></span>
   </div>

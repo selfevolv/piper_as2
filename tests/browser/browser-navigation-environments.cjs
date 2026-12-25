@@ -52,9 +52,9 @@ run({port:process.argv[2],allow,viewport:{width:1440,height:1000}},async(page,ba
     assert.equal(await page.locator('.rail [data-page=map][aria-current=page]').getAttribute('aria-label'),'自主导航')
   }
   async function progress(count,mapId){
-    await route.getByText('执行端路线 · 已完成 '+count+' 站',{exact:true}).waitFor()
+    await route.getByText(mapId===realMap?count:'执行端路线 · 已完成 '+count+' 站',{exact:true}).waitFor()
     assert.equal(await page.locator('.routeExecution').count(),1)
-    assert.ok((await route.locator('small[title]').getAttribute('title')).includes(mapId))
+    assert.ok((await route.locator('[title^="地图 "]').getAttribute('title')).includes(mapId))
   }
   await page.goto(base+'/real?mapId='+realMap+'#patrol')
   await live.locator('canvas[data-grid-width]').waitFor()

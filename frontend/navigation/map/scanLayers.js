@@ -3,6 +3,16 @@ import {Line2} from 'three/addons/lines/Line2.js'
 import {LineGeometry} from 'three/addons/lines/LineGeometry.js'
 import {LineMaterial} from 'three/addons/lines/LineMaterial.js'
 
+// The accumulated cloud stays in odom. Move the object, not every point,
+// when a new robot pose arrives. A live scan is already in base_footprint.
+export function placeCloud(object,[tx,ty,tz,yaw]=[0,0,0,0],[x,y,z]=[0,0,0]){
+ object.rotation.y=yaw
+ object.position.set(-y,z,-x).applyQuaternion(object.quaternion)
+ object.position.x-=ty
+ object.position.y+=tz
+ object.position.z-=tx
+}
+
 // The bridge encodes the first point followed by signed centimetre deltas.
 // Convert ROS forward/left/up to Three.js -Z/-X/+Y.
 export function scanXYZ(data){

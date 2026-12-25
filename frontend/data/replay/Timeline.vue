@@ -1,4 +1,5 @@
 <script setup>
+import Button from '../../shared/ui/Button.vue'
 import {computed,ref,nextTick,watch,watchEffect} from 'vue'
 import {useResizeObserver} from '@vueuse/core'
 import {SvgIcon} from '../../app/workspace.js'
@@ -83,30 +84,39 @@ defineExpose({seek})
 <div id="transportBar">
   <div class="trackPane" :hidden="!expanded">
     <canvas ref="canvas" @click="seek(offset+Math.max(0,(2*$event.offsetX-100)/(canvas.width-110))*span)"></canvas>
-    <button class="ws-tool" aria-label="缩小时间轴" :disabled="zoom===1" @click="zoom=Math.max(1,zoom/2)"><SvgIcon name="minus"/></button>
-    <button class="ws-tool" aria-label="放大时间轴" :disabled="zoom===128" @click="zoom=Math.min(128,zoom*2)"><SvgIcon name="plus"/></button>
-    <button :disabled="position>=to" @click="from=position">设为起点</button>
-    <button :disabled="position<=from" @click="to=position">设为终点</button>
-    <button @click="reset">全部区间</button>
+    <Button variant="ghost" size="icon-sm" class="ws-tool" aria-label="缩小时间轴" :disabled="zoom===1" @click="zoom=Math.max(1,zoom/2)"><SvgIcon name="minus"/></Button>
+    <Button variant="ghost" size="icon-sm" class="ws-tool" aria-label="放大时间轴" :disabled="zoom===128" @click="zoom=Math.min(128,zoom*2)"><SvgIcon name="plus"/></Button>
+    <Button variant="outline" size="sm" :disabled="position>=to" @click="from=position">设为起点</Button>
+    <Button variant="outline" size="sm" :disabled="position<=from" @click="to=position">设为终点</Button>
+    <Button variant="ghost" size="sm" @click="reset">全部区间</Button>
     <span v-if="from||to!==duration">{{ (from/1000).toFixed(2) }} – {{ (to/1000).toFixed(2) }} s</span>
   </div>
   <div class="transportSteps" role="group" aria-label="回放控制">
-    <button id="previousScan" class="ws-tool" aria-label="上一帧" title="上一帧" :disabled="previousDisabled" @click="step(-1)"><SvgIcon name="prevFrame"/></button>
-    <button id="play" class="ws-tool" :aria-label="title" :title="title" :data-state="state" :disabled="!duration" @click="playing=!playing"><SvgIcon :name="state" :size="20"/></button>
-    <button id="nextScan" class="ws-tool" aria-label="下一帧" title="下一帧" :disabled="nextDisabled" @click="step(1)"><SvgIcon name="nextFrame"/></button>
+    <Button variant="ghost" size="icon-sm" id="previousScan" class="ws-tool" aria-label="上一帧" title="上一帧" :disabled="previousDisabled" @click="step(-1)"><SvgIcon name="prevFrame"/></Button>
+    <Button size="icon-sm" id="play" class="ws-tool" :aria-label="title" :title="title" :data-state="state" :disabled="!duration" @click="playing=!playing"><SvgIcon :name="state" :size="20"/></Button>
+    <Button variant="ghost" size="icon-sm" id="nextScan" class="ws-tool" aria-label="下一帧" title="下一帧" :disabled="nextDisabled" @click="step(1)"><SvgIcon name="nextFrame"/></Button>
   </div>
   <output id="elapsed" :style="{width:clockWidth}">{{ (position/1000).toFixed(2) }} / {{ (duration/1000).toFixed(2) }} s</output>
   <input id="seek" type="range" min="0" :max="duration" step="any" :value="position" aria-label="回放进度"
     :style="{'--progress':(duration?100*position/duration:0)+'%'}" @input="seek(+$event.target.value)">
   <div class="transportOptions">
-    <button class="ws-tool" aria-label="循环播放" title="循环播放" :aria-pressed="loop" @click="loop=!loop"><SvgIcon name="loop"/></button>
+    <Button variant="ghost" size="icon-sm" class="ws-tool" aria-label="循环播放" title="循环播放" :aria-pressed="loop" @click="loop=!loop"><SvgIcon name="loop"/></Button>
     <div class="ratePicker" ref="picker" @keydown="navigate" @focusout="!picker.contains($event.relatedTarget)&&(menu=false)">
-      <button id="playbackRate" :aria-label="'播放速度 '+rate+'×'" :aria-expanded="menu" @click="rates(!menu)">{{ rate }}×<SvgIcon name="up" :size="14"/></button>
+      <Button variant="outline" size="sm" id="playbackRate" :aria-label="'播放速度 '+rate+'×'" :aria-expanded="menu" @click="rates(!menu)">{{ rate }}×<SvgIcon name="up" :size="14"/></Button>
       <div class="rateMenu" :hidden="!menu" role="group" aria-label="播放速度">
-        <button v-for="value in [.25,.5,1,2,4]" :key="value" :aria-pressed="value===rate" @click="rate=value;rates(false)">{{ value }}×</button>
+        <Button variant="ghost" size="sm" v-for="value in [.25,.5,1,2,4]" :key="value" :aria-pressed="value===rate" @click="rate=value;rates(false)">{{ value }}×</Button>
       </div>
     </div>
-    <button class="ws-tool" aria-label="多轨时间轴" title="多轨时间轴" :aria-pressed="expanded" @click="expanded=!expanded"><SvgIcon name="layers"/></button>
+    <Button variant="ghost" size="icon-sm" class="ws-tool" aria-label="多轨时间轴" title="多轨时间轴" :aria-pressed="expanded" @click="expanded=!expanded"><SvgIcon name="layers"/></Button>
   </div>
 </div>
 </template>
+
+<style scoped>
+#transportBar .transportSteps,#transportBar .transportOptions{gap:3px}
+#transportBar .transportSteps #play{border-radius:50%}
+#transportBar .transportOptions{background:var(--field);padding:3px;border-radius:10px}
+#transportBar .transportOptions button{border-color:transparent;background:transparent}
+#transportBar .trackPane{border-bottom:1px solid var(--edge);padding-bottom:8px}
+#transportBar #elapsed{font-family:var(--ui-font);font-variant-numeric:tabular-nums;color:var(--ink)}
+</style>

@@ -1,8 +1,11 @@
 <script setup>
+import Button from '../../shared/ui/Button.vue'
+import {Gamepad2,Joystick,AudioLines} from '@lucide/vue'
 import {computed, inject, nextTick, onBeforeUnmount, onMounted, ref, useTemplateRef, watch, watchEffect} from 'vue'
 import {pageTitles, SvgIcon} from '../../app/workspace'
 import CameraPane from '../../shared/components/CameraPane.vue'
 import DeviceLink from '../../communication/DeviceLink.vue'
+import DiagnosticsButton from '../../communication/DiagnosticsButton.vue'
 import ViewDeck from '../../shared/components/ViewDeck.vue'
 import Environment from '../../shared/components/Environment.vue'
 import TaskStatus from '../../data/capture/TaskStatus.vue'
@@ -88,14 +91,15 @@ onBeforeUnmount(() => lifetime.abort())
 <template>
 <div id="driver">
   <div id="drive-top" class="platform-head">
-    <button class="ws-tool" type="button" id="rail-toggle" :aria-label="foldLabel" :title="foldLabel" :aria-expanded="!layout.folded" @click="layout.folded = !layout.folded">
+    <Button size="icon-sm" variant="ghost" class="ws-tool" type="button" id="rail-toggle" :aria-label="foldLabel" :title="foldLabel" :aria-expanded="!layout.folded" @click="layout.folded = !layout.folded">
       <SvgIcon name="fold" :size="18"/>
-    </button>
+    </Button>
     <h1>{{ pageTitles.operate }}</h1>
     <Environment v-if="bench"/>
     <div class="fill"></div>
     <TaskStatus v-if="bench"/>
     <div id="drive-layout"></div>
+    <DiagnosticsButton v-if="bench"/>
     <DeviceLink :locked="!!(panel.lease || panel.pending || data.stop_pending)" @changed="live.poll"/>
   </div>
   <div class="drive-tools">
@@ -114,12 +118,12 @@ onBeforeUnmount(() => lifetime.abort())
         </div>
       </template>
       <template #model-tools>
-        <button type="button" id="hud-toggle" title="姿态读数" aria-label="姿态读数" :aria-pressed="hud" @click="hud = !hud">
+        <Button variant="ghost" size="icon-sm" type="button" id="hud-toggle" title="姿态读数" aria-label="姿态读数" :aria-pressed="hud" @click="hud = !hud">
           <svg viewBox="0 0 24 24"><path d="M2 12q10-16 20 0-10 16-20 0M9 12a3 3 0 1 0 6 0 3 3 0 1 0-6 0"/></svg>
-        </button>
-        <button id="rig-reset" @click="resetView" type="button" title="重置视角" aria-label="重置视角">
+        </Button>
+        <Button variant="ghost" size="icon-sm" id="rig-reset" @click="resetView" type="button" title="重置视角" aria-label="重置视角">
           <SvgIcon name="reset" :size="18"/>
-        </button>
+        </Button>
       </template>
     </ViewDeck>
     <div id="hud" :hidden="!connected || !hud">
@@ -149,9 +153,9 @@ onBeforeUnmount(() => lifetime.abort())
             <span id="permission" role="status">{{ !panel.lease ? '控制已锁定' : panel.current.paused ? '控制已保留 · 动作暂停'
                 : panel.current.seat_only ? '仅限退出坐姿' : '真机控制已启用' }}</span>
           </span>
-          <button type="button" id="enable" @click="toggleControl()" :hidden="!connected" :disabled="!!panel.pending || (!panel.lease && (!ready || !panel.consent))">
+          <Button size="sm" type="button" id="enable" @click="toggleControl()" :hidden="!connected" :disabled="!!panel.pending || (!panel.lease && (!ready || !panel.consent))">
             {{ panel.pending ? '授权中…' : panel.lease ? '结束控制' : panel.current.check_sit ? '授权退出坐姿' : '启用控制' }}
-          </button>
+          </Button>
         </div>
       </div>
     </section>
@@ -163,21 +167,21 @@ onBeforeUnmount(() => lifetime.abort())
     <div v-show="!page" class="drive-pad-title">
       <h2>运动遥控</h2>
       <small v-if="data.manualCBF">手动 CBFKit · {{ data.manualCBF }} · 仅方向键</small>
-      <button v-if="!data.manualCBF" id="stick-toggle" class="icon-btn" type="button" aria-label="虚拟摇杆" title="原生四轴摇杆，速度和模式由设备决定" :aria-pressed="sticks.state.visible" :disabled="sticks.state.blocked" @click="sticks.toggle">
-        <svg viewBox="0 0 24 24"><path d="M4 16h16l2 5H2zM12 16V9m-4-4a4 4 0 1 0 8 0 4 4 0 1 0-8 0"/></svg>
-      </button>
-      <button v-if="!data.manualCBF" id="pad-toggle" class="icon-btn" type="button" :aria-label="padLabel" :title="padLabel" :aria-pressed="sticks.state.selected !== null" :disabled="sticks.state.blocked" @click="sticks.togglePad" :hidden="!sticks.state.available">
-        <svg viewBox="0 0 24 24"><path d="M7 5h10q3 0 4 7l1 5q0 4-4 2l-3-3H9l-3 3q-4 2-4-2l1-5q1-7 4-7zM6 10.5h5M8.5 8v5M15 11h.1M18 9h.1"/></svg>
-      </button>
+      <Button size="icon-sm" variant="ghost" v-if="!data.manualCBF" id="stick-toggle" class="icon-btn" type="button" aria-label="虚拟摇杆" title="原生四轴摇杆，速度和模式由设备决定" :aria-pressed="sticks.state.visible" :disabled="sticks.state.blocked" @click="sticks.toggle">
+        <Joystick aria-hidden="true"/>
+      </Button>
+      <Button size="icon-sm" variant="ghost" v-if="!data.manualCBF" id="pad-toggle" class="icon-btn" type="button" :aria-label="padLabel" :title="padLabel" :aria-pressed="sticks.state.selected !== null" :disabled="sticks.state.blocked" @click="sticks.togglePad" :hidden="!sticks.state.available">
+        <Gamepad2 aria-hidden="true"/>
+      </Button>
     </div>
     <ControlPanel :page="page"/>
-    <nav class="drive-pages" v-show="!page||page==='speed'" aria-label="遥控设置">
-      <button v-show="!page&&control.grouped" type="button" @click="openPage('body')"><SvgIcon name="dog" :size="18"/>{{pages.body}}</button>
-      <button v-show="!page" type="button" @click="openPage('shortcuts')"><svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 10v4m4-8v12m5-15v18m5-15v12m4-8v4" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>{{pages.shortcuts}}</button>
+    <nav class="drive-pages" :class="{shortcuts:!page}" v-show="!page||page==='speed'" aria-label="遥控设置">
+      <Button size="sm" variant="ghost" v-show="!page&&control.grouped" type="button" @click="openPage('body')"><SvgIcon name="dog" :size="18"/>{{pages.body}}</Button>
+      <Button size="sm" variant="ghost" v-show="!page" type="button" @click="openPage('shortcuts')"><AudioLines aria-hidden="true"/>{{pages.shortcuts}}</Button>
       <div v-if="!control.poseMode" class="motionPad">
         <CommandSpeed :panel="page==='speed'" @edit="openPage($event?'speed':'')"/>
       </div>
-      <button v-show="!page&&connected" type="button" @click="openPage('metrics')"><SvgIcon name="pulse" :size="18"/>{{pages.metrics}}</button>
+      <Button size="sm" variant="ghost" v-show="!page&&connected" type="button" @click="openPage('metrics')"><SvgIcon name="pulse" :size="18"/>{{pages.metrics}}</Button>
     </nav>
     <div v-show="page==='shortcuts'"><Shortcuts/></div>
     <section class="extra" id="instruments" v-show="page==='metrics'&&connected" aria-label="姿态与通信">
@@ -207,8 +211,18 @@ onBeforeUnmount(() => lifetime.abort())
   </div>
   <div class="drive-bottom">
     <div id="drive-state"><ControlStatus/></div><div class="fill"></div>
-    <button id="metrics" type="button" aria-controls="instruments" @click="openPage('metrics')" :hidden="!connected">运动反馈 <span id="frame-age">{{ data.age_ms == null ? '—' : data.age_ms + ' ms' }}</span></button>
+    <Button size="sm" variant="ghost" id="metrics" type="button" aria-controls="instruments" @click="openPage('metrics')" :hidden="!connected">运动反馈 <span id="frame-age">{{ data.age_ms == null ? '—' : data.age_ms + ' ms' }}</span></Button>
   </div>
   <p id="live-warning" role="alert">{{ warning }}</p>
 </div>
 </template>
+
+<style scoped>
+#driver .drive-pages.shortcuts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;border-top:1px solid var(--edge);padding-top:12px}
+#driver .drive-pages.shortcuts>button,#driver .drive-pages.shortcuts :deep(#edit-speeds){
+  height:auto;min-height:36px;padding:5px 8px;gap:7px;background:var(--pad-soft);border-radius:8px;white-space:normal;text-align:left
+}
+#driver .drive-pages.shortcuts>button:after,#driver .drive-pages.shortcuts :deep(#edit-speeds:after){display:none}
+#driver .drive-pages.shortcuts>button:enabled:hover,#driver .drive-pages.shortcuts :deep(#edit-speeds:enabled:hover){background:var(--pad-hover)}
+#driver .drive-pad-title button[aria-pressed=true]{background:var(--tint);color:var(--accent)}
+</style>

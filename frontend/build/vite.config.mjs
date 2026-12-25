@@ -2,6 +2,7 @@ import {resolve} from 'node:path'
 import {viteSingleFile} from 'vite-plugin-singlefile'
 import {defineConfig} from 'vite'
 import vue from '@vitejs/plugin-vue'
+import tailwindcss from '@tailwindcss/vite'
 
 const port = Number(process.env.AS2_DASHBOARD_PORT || 8765)
 if (!Number.isInteger(port) || port < 1 || port > 65535) throw Error('Invalid AS2_DASHBOARD_PORT')
@@ -14,11 +15,11 @@ export default defineConfig(({mode}) => ({
   root: entries,
   cacheDir: resolve(frontend, '../.cache/vite'),
   resolve: {alias: {'/app': resolve(frontend, 'app')}},
-  plugins: [vue(), mode === 'viewer' && viteSingleFile()],
+  plugins: [vue(), tailwindcss(), mode === 'viewer' && viteSingleFile()],
   server: {
     host: '127.0.0.1',
     strictPort: true,
-    fs: {allow: [frontend, resolve(frontend, '../requirements/node/node_modules'), resolve(frontend, '../backend/control/teleop/motion.json')]},
+    fs: {allow: [frontend, resolve(frontend, '../dependencies/node/node_modules'), resolve(frontend, '../workstation/control/teleop/motion.json')]},
     proxy: {
       '^/(api/|diagnostics/|live/|rtc$|check$|disconnect$|snapshot$|status$|cloud$|pointcloud/viewer|as2/|sensors/[^?])': {
         target, changeOrigin: true, ws: true,

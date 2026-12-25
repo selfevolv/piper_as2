@@ -97,9 +97,11 @@ class MotionDiagnostics:
             return
         if isinstance(body, dict) and isinstance(body.get('enabled'), bool):
             self.drive = dict(stamp=time.monotonic(), enabled=body['enabled'],
+                              processId=body.get('processId'), stopResponse=body.get('stopResponse'),
+                              stopToken=body.get('stopToken'),
                               owner=body.get('taskid'), error=str(body.get('error') or '')[:160])
 
-    def snapshot(self, phase, task, map_id):
+    def snapshot(self, phase, task, map_id, stop_token=None):
         # Sending the next station within one patrol also enters starting.
         active = phase in ('starting', 'running')
         if active and not self.running:
@@ -126,6 +128,10 @@ class MotionDiagnostics:
         drive = sample(self.drive)
         if drive:
             owner = drive.pop('owner')
+            token = drive.pop('stopToken', None)
+            drive['stopMatched'] = bool(stop_token and token == stop_token)
+            if not drive['stopMatched']:
+                drive['stopResponse'] = None
             drive['matched'] = bool(task and drive['enabled'] and task == owner)
         motion['drive'] = drive
         if self.running and not active:
@@ -305,6 +311,13 @@ class LocalView:
             node.create_subscription(Trajectory, '/controller_server/optimal_trajectory',
                                      lambda m: setattr(self, 'trajectory', m), qos_profile_sensor_data)
 
+    def reset(self):
+        self.grid = self.trajectory = self.candidates = None
+        if self.scan:
+            self.cylinders = None
+            self.voxels.clear()
+            self.attempts.clear()
+
     def project(self, frame):
         from rclpy.time import Time
         if frame == 'map':
@@ -321,7 +334,7 @@ class LocalView:
         view = {"planner": "SCAN"} if scan else {}
         now = self.node.get_clock().now().nanoseconds
         odom_z = None
-        if scan and hasattr(self, 'voxels') and (self.voxels or self.attempts or self.cylinders is not None):
+        if scan and hasattr(self, 'voxels'):
             try:
                 from rclpy.time import Time
                 from sensor_msgs_py.point_cloud2 import read_points_numpy
@@ -329,6 +342,7 @@ class LocalView:
                 t, q = tf.translation, tf.rotation
                 odom_z = t.z
                 yaw = math.atan2(2*(q.w*q.z+q.x*q.y), 1-2*(q.y*q.y+q.z*q.z))
+                view['odomToBase'] = [t.x, t.y, t.z, yaw]
                 scan_layers(view, self.voxels, self.attempts, now, goal, (t.x, t.y, t.z, yaw),
                             lambda msg: read_points_numpy(msg, field_names=['x','y','z']), self.cylinders)
             except Exception as exc:

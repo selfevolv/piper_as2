@@ -6,20 +6,22 @@
 
 原厂里程计模式按原厂采样间隔推进位姿时间，若推算时间超前于 Orin 接收时间，则以接收时间为上限。点云用去畸变的同一对位姿插值出 ROS 时间，供定位和 TF 使用。每帧的原厂时间通过 `/as2_nav/deskew_time`（`sensor_msgs/TimeReference`）传给感知节点，用于关节和地形匹配。此修正针对原厂时钟走快，不校准系统时钟，也不把迟到数据重新标为当前时刻。时间桥和感知节点需一同更新。
 
+在 Orin 的独立构建目录放入 `onboard/perception/body/` 下的 `joint_reader.cpp` 和 `build-joint-reader.sh`，运行 `bash build-joint-reader.sh ./joint_reader`。将产物以 `joint_reader` 为键提供给导航发布清单。含该产物的原厂位姿版本通过 Foxy 的 C++ 订阅读取 `/lowstate`，以原有的 `<Q12f` 格式发送 DDS 时间戳和前 12 个电机的角度。未打包该产物的版本以及 FAST-LIO 使用 `nav_joints.py`。
+
 原厂模式按高频 `/lowstate` 的 DDS 发布时刻插值。该消息没有采样时间头，发布时刻仍含设备内部延迟。Foxy 默认执行器会丢弃消息元数据，因此关节读取器在取消息时保留 `source_timestamp`。升级 Foxy 或切换 DDS 实现后需复测此字段与原厂点云时间是否同源。FAST-LIO 模式仍用 `/lf/lowstate` 接收时刻。不要混用不同版本的时间桥、感知节点和关节读取器。
 
 ## 离线准备
 
-原厂点云模式按 URDF 关节变换查询机身、四髋、四大腿、四小腿和四足的官方 STL 网格。运行 `python script/deployment/build-as2-mesh.py .cache/sensors/as2_model as2_mesh.npz` 生成 2 mm 体素模型，构建环境需要 NumPy、SciPy 和 trimesh。将 `as2_mesh.npz` 和[本机过滤外参](../../onboard/perception/body/geometry/as2-edu/base_link_from_factory_body.json)以原文件名一起列入发布输入，去掉旧的单脚补偿文件。腿部保留 10 mm 余量，躯干不扩张。邻近物体进入模型范围也可能被过滤。
+原厂点云模式按 URDF 关节变换查询机身、四髋、四大腿、四小腿和四足的官方 STL 网格。运行 `python scripts/deployment/build-as2-mesh.py .cache/sensors/as2_model as2_mesh.npz` 生成 2 mm 体素模型，构建环境需要 NumPy、SciPy 和 trimesh。将 `as2_mesh.npz` 和[本机过滤外参](../../onboard/perception/body/geometry/as2-edu/base_link_from_factory_body.json)以原文件名一起列入发布输入，去掉旧的单脚补偿文件。腿部保留 10 mm 余量，躯干不扩张。邻近物体进入模型范围也可能被过滤。
 
 本机过滤外参从两组静止 IMU 和关节姿态约束倾角，保留原安装航向基准，以站姿地面和足端高度约束垂向，在前腿 STL 表面拟合水平偏移，再用静止场景点云配准补偿原始雷达系与原厂去畸变输出的差异。该结果是原厂点云到机身的有效变换，只用于自身过滤。它不校准全局定位，也不替换 FAST-LIO 的原始安装外参。后腿缺少直接观测，行走效果未验证。
 
 使用现有站姿配置的 inputs.json。外参文件为 7 个数字组成的 JSON 数组，顺序 x y z qx qy qz qw，平移单位为米。它把 JT128 点变换到 URDF 的 base_link。地面投影用的 base_footprint 变换不能代替刚性安装外参。当前假设 FAST-LIO 的雷达到 body 外参为单位变换。
 
 ```powershell
-$py = '.venv-dds310/Scripts/python.exe'
-$release = & $py -B script/deployment/deploy-navigation.py --prepare --inputs .cache/standing-profile/inputs.json --self-filter $mountJson .cache/sensors/as2_model/as2.urdf
-& $py -B script/verification/replay-self-filter.py $bag $release --footprint @footprint
+$py = '.venvs/dds310/Scripts/python.exe'
+$release = & $py -B scripts/deployment/deploy-navigation.py --prepare --inputs .cache/standing-profile/inputs.json --self-filter $mountJson .cache/sensors/as2_model/as2.urdf
+& $py -B scripts/verification/replay-self-filter.py $bag $release --footprint @footprint
 ```
 
 准备时显式替换旧配置中固定的感知节点、启动脚本并加入两份关节模块、模型和外参，全部纳入发布摘要。未传 --self-filter 且原输入不含实验文件时保持原流程。恢复时使用原始站姿发布包。机载预检检查 Foxy 的 unitree_hg 消息支持和 Lyrical 环境中的模型加载。需要事先准备 ~/as2_platform/hg-668d1ec5/install。仅本地准备不会启动机器人。

@@ -63,10 +63,10 @@ def point_map(result):
 
 
 @contextmanager
-def live_mapper(folder, state):
+def live_mapper(folder, state, clean):
     # The child owns the loopback ROS domain. Keep the recorder on the robot domain.
     try:
-        proc = subprocess.Popen([sys.executable, '-Bu', __file__, 'live', folder.name],
+        proc = subprocess.Popen([sys.executable, '-Bu', __file__, 'live', folder.name, str(int(clean))],
                                 stdin=subprocess.PIPE)
     except OSError as exc:
         yield None
@@ -88,12 +88,12 @@ def live_mapper(folder, state):
             proc.stdin.close()
         if proc.poll() is None:
             proc.wait()
-        for ext in ('.live-error', '.oct', '.oct.tmp', '.track', '.track.tmp'):
+        for ext in ('.live-error', '.preview-error', '.oct', '.oct.tmp', '.track', '.track.tmp'):
             with suppress(FileNotFoundError):
                 state.with_suffix(ext).unlink()
 
 
-def record(folder, state, duration=0, build=True, session=None, mapper=None):
+def record(folder, state, duration=0, build=True, clean=True, session=None, mapper=None):
     counts = Counter()
     cursor = 0
     started = time.monotonic()
@@ -124,7 +124,7 @@ def record(folder, state, duration=0, build=True, session=None, mapper=None):
                     if not any(reason in str(exc) for reason in ('locked', 'no such table', 'busy')):
                         raise
             cloud, imu = profile_as2.TOPICS
-            status = dict(phase='recording', duration=duration, build=build, seconds=seconds,
+            status = dict(phase='recording', duration=duration, build=build, cleanPreview=build and clean, seconds=seconds,
                           frames=counts[cloud], imu=counts[imu])
             if build and (mapper is None or mapper.poll() is not None):
                 status['error'] = '实时建图失败，原始数据仍在录制'
@@ -146,15 +146,15 @@ def record(folder, state, duration=0, build=True, session=None, mapper=None):
     return seconds
 
 
-def worker(job, duration=0, build=True):
+def worker(job, duration=0, build=True, clean=True):
     folder = Path('recordings') / job
     state = Path('logs') / (job + '.json')
     try:
         with open('logs/acquire.lock', 'a') as lock:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-            pipeline = live_mapper(folder, state) if build else profile_as2.preview_worker(folder)
+            pipeline = live_mapper(folder, state, clean) if build else profile_as2.preview_worker(folder)
             with pipeline as mapper, visual_survey.recording(folder) as session:
-                elapsed = record(folder, state, duration, build, session=session, mapper=mapper)
+                elapsed = record(folder, state, duration, build, clean=clean, session=session, mapper=mapper)
                 if session and session.clock:
                     save(state, dict(phase="processing", cameraClock=session.clock, seconds=elapsed))
             if not build:
@@ -168,14 +168,14 @@ def worker(job, duration=0, build=True):
         raise
 
 
-def process(job):
+def process(job, clean):
     try:
         profile_as2.isolate_replay()
         import live_mapping
         folder = Path('recordings') / job
         with tempfile.TemporaryFile(dir=MAPS) as stream:
             scans = live_mapping.BodyScans(stream)
-            registered = live_mapping.run(folder, scans)
+            registered = live_mapping.run(folder, scans, clean)
             finish_job(job, registered, scans)
     except Exception as e:
         save(Path('logs') / (job + '.live-error'), dict(error=str(e)[:120]))
@@ -243,6 +243,9 @@ class Adapter:
         state = self.state()
         if state['phase'] == 'recording' and not state.get('error'):
             state['algorithm'] = 'FAST-LIO2 · 实时建图' if state.get('build') else '实时预览'
+            if state.get('cleanPreview'):
+                failed = (Path('logs') / (self.job + '.preview-error')).exists()
+                state['cleanup'] = '流式清理异常，请检查机载日志' if failed else '流式 DUFOMap + SOR'
             item = profile_as2.snapshot(self.job)
             if item:
                 digest, data = item
@@ -261,7 +264,7 @@ class Adapter:
                     state['rawBytes'] = sum(p.stat().st_size for p in folder.iterdir() if p.is_file())
         if force or self.last != state:
             self.last = state
-            self.send('AS2MAP ' + json.dumps(dict(state, nonce=self.nonce, limit=LIMIT, captureOptions=True, liveMapping=True), separators=(',', ':')))
+            self.send('AS2MAP ' + json.dumps(dict(state, nonce=self.nonce, limit=LIMIT, captureOptions=True, liveMapping=True, cleanupOptions=True), separators=(',', ':')))
 
     def command(self, cmd):
         if len(cmd) > 150:
@@ -277,7 +280,7 @@ class Adapter:
         if cmd in ('mapping/get_status', 'as2map/status'):
             self.report(True)
             return
-        start = re.fullmatch(r'as2map/start/' + self.nonce + r'(?:/([0-9]+)/([01]))?', cmd)
+        start = re.fullmatch(r'as2map/start/' + self.nonce + r'(?:/([0-9]+)/([01])(?:/([01]))?)?', cmd)
         if start and (not self.proc or self.proc.poll() is not None):
             duration = int(start[1] or 0)
             if duration > LIMIT:
@@ -287,7 +290,7 @@ class Adapter:
             self.job = 'record-' + secrets.token_hex(6)
             save(self.marker, dict(job=self.job))
             with open('logs/' + self.job + '.out', 'xb') as log:
-                self.proc = subprocess.Popen([sys.executable, '-Bu', __file__, 'capture', self.job, str(duration), start[2] or '1'],
+                self.proc = subprocess.Popen([sys.executable, '-Bu', __file__, 'capture', self.job, str(duration), start[2] or '1', '0' if start[2]=='0' else start[3] or '1'],
                                              stdout=log, stderr=subprocess.STDOUT, start_new_session=True)
             self.started = time.monotonic()
             self.report(True)
@@ -368,10 +371,10 @@ def serve():
 if __name__ == '__main__':
     if len(sys.argv) == 1:
         serve()
-    elif (len(sys.argv) == 5 and sys.argv[1] == 'capture' and re.fullmatch('record-[a-f0-9]{12}', sys.argv[2])
-          and sys.argv[3].isdigit() and int(sys.argv[3]) <= LIMIT and sys.argv[4] in ('0', '1')):
-        worker(sys.argv[2], int(sys.argv[3]), sys.argv[4] == '1')
-    elif len(sys.argv) == 3 and sys.argv[1] == 'live' and re.fullmatch('record-[a-f0-9]{12}', sys.argv[2]):
-        process(sys.argv[2])
+    elif (len(sys.argv) == 6 and sys.argv[1] == 'capture' and re.fullmatch('record-[a-f0-9]{12}', sys.argv[2])
+          and sys.argv[3].isdigit() and int(sys.argv[3]) <= LIMIT and all(v in ('0','1') for v in sys.argv[4:])):
+        worker(sys.argv[2], int(sys.argv[3]), sys.argv[4] == '1', sys.argv[5] == '1')
+    elif len(sys.argv) == 4 and sys.argv[3] in ('0','1') and sys.argv[1] == 'live' and re.fullmatch('record-[a-f0-9]{12}', sys.argv[2]):
+        process(sys.argv[2], sys.argv[3] == '1')
     else:
         raise SystemExit('invalid capture command')

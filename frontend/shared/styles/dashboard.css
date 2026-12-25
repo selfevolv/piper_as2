@@ -91,9 +91,10 @@
 #telemetry tbody td { font-size:clamp(15px,3.7cqi,21px); font-weight:600; letter-spacing:-.35px }
 #telemetry tbody tr + tr > * { border-top:1px solid #e6ecf3 }
 #telemetry tbody tr + tr td { font-weight:500; color:#445e7b }
-.telemetry-counts { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:8px 4px; text-align:center; margin:0; padding:9px 8px; background:#f5f8fc; border-radius:8px; font-variant-numeric:tabular-nums }
-.telemetry-counts dt { color:var(--subtle); font-size:12px }
-.telemetry-counts dd { color:#284663; font-size:13px; font-weight:600; margin:3px 0 0 }
+.telemetry-counts { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); column-gap:20px; margin:0; font-variant-numeric:tabular-nums }
+.telemetry-counts > div { display:flex; align-items:baseline; justify-content:space-between; gap:6px; padding:10px 3px; border-top:1px solid var(--edge) }
+.telemetry-counts dt { color:var(--muted); font-size:12px }
+.telemetry-counts dd { color:var(--ink); font-size:13px; font-weight:600; margin:0; white-space:nowrap }
 #live p { margin:9px 0 0; font-size:13px; color:#9a481c; line-height:1.5 }
 .live-actions { border-top:1px solid #e3eaf3; padding-top:12px }
 .control-consent { display:flex; align-items:center; flex-wrap:wrap; gap:8px 16px; line-height:20px }

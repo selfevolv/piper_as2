@@ -22,7 +22,7 @@ export function previewLayout(xyz,step=0,cameraInit=step>0){
   }
   const floor=axis[Math.floor(n*.05)],height=axis[Math.floor(n*.95)]-floor
   let cut=null
-  if((cameraInit||step>0)&&n>=128&&height>1.8){
+  if(n>=128&&height>1.8){
     // Require an overhead surface across the footprint. A tall wall or a
     // handful of high points alone shouldn't switch on the roof cut.
     const tiles=new Set()
@@ -62,11 +62,11 @@ export function eyeBlocked({xyz,step},[x,y,z]){
 
 // Pick a viewpoint on a supported patch of floor. Project a band around eye
 // level into a bounded occupancy grid, then compare fans of unobstructed rays.
-// This is a viewing position, never a robot pose or a navigation target.
-export function interiorView({xyz,step,cameraInit,lo,hi,floor}){
+export function interiorView(layout){
+  const {xyz,step,lo,hi,floor}=layout
   const width=hi[0]-lo[0],depth=hi[1]-lo[1],height=hi[2]-floor
-  if(!cameraInit||xyz.length/3<128||height<1||Math.min(width,depth)<1)return null
   const eye=floor+Math.min(1.5,height*.53)
+  if(xyz.length/3<128||height<1||Math.min(width,depth)<1)return null
   const pitch=Math.max(.12,step,Math.max(width,depth)/128)
   const w=Math.ceil(width/pitch),h=Math.ceil(depth/pitch)
   const grid=new Uint8Array(w*h)

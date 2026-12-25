@@ -17,6 +17,7 @@ id_ed25519
 credentials.json
 
 .venv/
+.venvs/
 .venv-dds*/
 .venv-webrtc/
 sensor-recordings/
@@ -26,5 +27,6 @@ sensor-maps/
 node_modules
 frontend/dist/
 
-as2-data/
+/data/
+/as2-data/
 docs/AS2-development-handbook.html

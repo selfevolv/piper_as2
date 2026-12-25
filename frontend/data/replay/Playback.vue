@@ -1,4 +1,5 @@
 <script setup>
+import Button from '../../shared/ui/Button.vue'
 import {ref,shallowRef,computed,onMounted,onBeforeUnmount,watch} from 'vue'
 import {SvgIcon} from '../../app/workspace.js'
 import {fmt,num} from '../../app/format.js'
@@ -188,8 +189,8 @@ onBeforeUnmount(()=>{
   <div id="playTools">
     <div v-if="item.mode==='grid'" id="selectBag"><SvgIcon name="map"/>现场栅格 · 平面预演</div>
     <div v-else id="selectBag">
-      <label class="bagPicker" :title="item.name">
-        <SvgIcon name="data"/>切换录包<SvgIcon name="up" :size="14" style="transform:rotate(180deg)"/>
+      <label class="bagPicker" :title="'切换录包 · '+item.name">
+        <SvgIcon name="data"/><span>{{ item.name }}</span><SvgIcon name="up" :size="14" style="transform:rotate(180deg)"/>
         <select id="bag" aria-label="本地录包" :value="item.id" @change="$emit('show','#view/'+$event.target.value)">
           <option v-for="bag in bags" :key="bag.id" :value="bag.id">{{ bag.name }}</option>
         </select>
@@ -197,7 +198,7 @@ onBeforeUnmount(()=>{
     </div>
     <span class="historySource" :title="item.originNote">{{ sourceLabel(item) }} · 只读回放</span>
     <div id="pointOptions">
-    <button class="ws-tool" :title="wide?'显示分析面板':'收起分析面板'" aria-label="切换分析面板" :aria-expanded="!wide" @click="wide=!wide"><SvgIcon name="fold"/></button>
+    <Button variant="ghost" size="icon-sm" class="ws-tool" :title="wide?'显示分析面板':'收起分析面板'" aria-label="切换分析面板" :aria-expanded="!wide" @click="wide=!wide"><SvgIcon name="fold"/></Button>
     </div>
   </div>
   <TraceReview v-if="item.hasLidar===false || item.mode==='grid'" :id="item.id" v-model="position"/>
@@ -206,13 +207,13 @@ onBeforeUnmount(()=>{
     <Cloud replay :visible="!!record" :point="point"/>
     <footer id="cloudTopic">{{ cloudTopic }}</footer>
     <div v-if="note||!record" class="sub" role="status">
-      <template v-if="note"><span id="note">{{ note }}</span> <button @click="retry">重试</button></template>
+      <template v-if="note"><span id="note">{{ note }}</span> <Button variant="outline" size="sm" @click="retry">重试</Button></template>
       <span v-else id="origin">正在读取录包…</span>
     </div>
   </div>
   <aside id="playSide" ref="side">
     <div class="ws-switch" id="analysisTabs" role="group" aria-label="录包分析">
-      <button v-for="(label,i) in ['数据','话题','质量']" :key="label" :aria-pressed="tab===i" :disabled="!record" @click="tab=i">{{ label }}</button>
+      <Button variant="ghost" size="sm" v-for="(label,i) in ['数据','话题','质量']" :key="label" :aria-pressed="tab===i" :disabled="!record" @click="tab=i">{{ label }}</Button>
     </div>
       <div id="bagSummary" :hidden="tab!==0">
 <div class="kpis">
@@ -277,7 +278,7 @@ onBeforeUnmount(()=>{
             </tr>
           </tbody>
         </table>
-        <button id="qMore" :aria-expanded="more" aria-controls="qExtra" @click="more=!more">{{ more?'收起统计':'更多统计' }}<SvgIcon name="up" :size="14"/></button>
+        <Button variant="outline" size="sm" id="qMore" :aria-expanded="more" aria-controls="qExtra" @click="more=!more">{{ more?'收起统计':'更多统计' }}<SvgIcon name="up" :size="14"/></Button>
       </div>
     </div>
   </aside>
@@ -288,3 +289,11 @@ onBeforeUnmount(()=>{
   </template>
 </div>
 </template>
+
+<style scoped>
+#selectBag .bagPicker{min-width:0;background:var(--field)}
+#selectBag .bagPicker span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:38vw}
+#playTools .historySource{font-size:12px;background:var(--field);border-radius:6px;padding:4px 8px}
+#playSide #analysisTabs{padding:3px;border-radius:9px}
+#playSide #analysisTabs button{border-radius:6px}
+</style>

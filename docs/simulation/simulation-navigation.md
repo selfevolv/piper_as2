@@ -1,15 +1,15 @@
 # AS2 本地仿真导航
 
-在仓库根目录运行 `.\script\launch\start-as2.ps1`，打开[仿真导航](http://127.0.0.1:8765/simulation#nav)。在「操作」「采集建图」「自主导航」顶部的仿真场景菜单中选择室内实验场或已安装的矿井。打开页面不会连接设备。机载和仿真共用路线编辑器，仿真路径与状态由独立的仿真执行器返回。
+在仓库根目录运行 `.\scripts\launch\start-as2.ps1`，打开[仿真导航](http://127.0.0.1:8765/simulation#nav)。在「操作」「采集建图」「自主导航」顶部的仿真场景菜单中选择室内实验场或已安装的矿井。打开页面不会连接设备。机载和仿真共用路线编辑器，仿真路径与状态由独立的仿真执行器返回。
 
-默认 `AS2_NAV_PROFILE=onboard`，共用[机载冻结配置](../../onboard/navigation/config/configuration.json)、两棵行为树、FAST-LIO 和 EKF。代价地图轮廓 0.961 × 0.612 m，CheckBase 独立配置方向性停车区。Unitree 需预先安装 `ros2_ws/build/install-cmu-stream.sh` 的点云适配器。缺少依赖时启动报错。
+默认 `AS2_NAV_PROFILE=onboard`，共用[机载冻结配置](../../onboard/navigation/config/configuration.json)、两棵行为树、FAST-LIO 和 EKF。代价地图轮廓 0.961 × 0.612 m，CheckBase 独立配置方向性停车区。Unitree 需预先安装 `simulation/build/install-cmu-stream.sh` 的点云适配器。缺少依赖时启动报错。
 
 工作台普通新建地图默认使用 FAST-LIO2 + RTAB-Map。结束采集后，DUFOMap（d_p=1）和 SOR 清理三维点云，二维占据图由 RTAB-Map 单独生成。示教、历史地图和指定实验算法分别保留其原有路径。
 
 在 AS2-ROS2 的仓库根目录准备 x86_64 依赖。RTAB_ROOT 指向解包的 Noble RTAB-Map 0.23、OpenCV 依赖根目录。编译时需有 PCL 和 Eigen 头文件。升级旧工作进程时需要重新构建，以导出每个关键帧的射线原点。
 
 ```bash
-RTAB_ROOT="${RTAB_ROOT:?}" bash ros2_ws/build/build-memory.sh $(pkg-config --cflags pcl_common)
+RTAB_ROOT="${RTAB_ROOT:?}" bash simulation/build/build-memory.sh $(pkg-config --cflags pcl_common)
 /usr/bin/python3 -m pip install --only-binary=:all: --target "$HOME/.local/share/as2-static/pkgs" dufomap==1.1.1 numpy==1.26.4 scipy==1.15.3
 ```
 
@@ -47,9 +47,9 @@ RTAB_ROOT="${RTAB_ROOT:?}" bash ros2_ws/build/build-memory.sh $(pkg-config --cfl
 使用项目已有的 Python 3.12 仿真环境。导入依赖单独安装，ROS 进程不加载这些包。在仓库根目录运行以下命令。下载只在主动运行安装脚本时发生，已有原件校验通过时复用。
 
 ```powershell
-python script/setup/setup_as2.py scenes
-.\.venv-sim\Scripts\python.exe -X utf8 script/setup/setup-mines.py
-.\.venv-sim\Scripts\python.exe -X utf8 script/setup/setup-mines.py --offline niosh-ex
+python scripts/setup/setup_as2.py scenes
+.\.venvs\sim\Scripts\python.exe -X utf8 scripts/setup/setup-mines.py
+.\.venvs\sim\Scripts\python.exe -X utf8 scripts/setup/setup-mines.py --offline niosh-ex
 ```
 
 默认按下表顺序安装。可用数据集名或场景编号选择子集，`--fetch-only` 仅取原件，`--offline` 仅重建本地派生物。重新运行安装脚本可补下载缺失或损坏的文件。每个数据集在 `.cache/sim-scenes/raw/<数据集>/source.json` 记录固定版本、上游链接和摘要。模型与许可保留在同目录或原始压缩包中。大型资源、编译缓存和运行结果均由 Git 忽略。
@@ -66,7 +66,7 @@ python script/setup/setup_as2.py scenes
 
 导航采用单层地面的 2.5D 近似。智利、希腊、NIOSH 的边界采样间距分别为 11、5、7 cm，ROS 地图分辨率为 5 cm。机身显示跟随局部坡面，平面速度按坡度投影。激光量程为水平投影距离。窄缝、同一位置的多层巷道、摩擦变化、动态落石和完整三维激光遮挡均超出此模型范围。没有执行 Gazebo 插件。
 
-派生物在 `.cache/sim-scenes/built/<场景编号>/`。清单包含坐标变换、分辨率、示例路线、模型与地形摘要。版本变化后旧地图无法直接复用。扩展数据集时，在 `script/mines/` 提供场景编号、校验下载和米制三角网格导入，在 `script/setup/setup-mines.py` 注册来源，工作台自动读取安装目录。
+派生物在 `.cache/sim-scenes/built/<场景编号>/`。清单包含坐标变换、分辨率、示例路线、模型与地形摘要。版本变化后旧地图无法直接复用。扩展数据集时，在 `scripts/mines/` 提供场景编号、校验下载和米制三角网格导入，在 `scripts/setup/setup-mines.py` 注册来源，工作台自动读取安装目录。
 
 ### 矿井验收记录
 
@@ -119,7 +119,7 @@ python script/setup/setup_as2.py scenes
 
 [宇树 As2 EDU 规格表](https://www.unitree.com/cn/As2/)给出的站立长宽高为 720 × 378 × 457 mm，含电池约 20 kg，运动速度范围为 0–3.7 m/s。平面仿真采用站立盒体及[活动足端扫掠圆柱](../architecture/as2-envelope.md)，半径 467 mm。地图上白框表示机身，外圈表示半对角线再加 8 cm 规划余量。碰撞监控半径再增加 7 cm。两项余量均为仿真配置，规划圆超出采样足端的实际余量约 20 mm。
 
-巡检速度与[设备的 Move 和 SpeedLevel 接口](https://github.com/unitreerobotics/unitree_sdk2_python/blob/814556d15970dd2ecf1c9984e845ca02ab07e206/unitree_sdk2py/as2/sport/sport_client.py)分别管理。厂家规格、室内仿真设定见 [as2.py](../../ros2_ws/src/as2_localization/as2_localization/as2.py)。当前 Nav2 前进上限为 0.50 m/s、转向上限为 1.40 rad/s。MPPI 全程可采样横移（±0.25 m/s）、后退（至 −0.35 m/s）和组合运动。速度平滑与碰撞监控始终位于控制器下游。高级图层可独立查看规划、局部预测、候选轨迹、扫掠圆和停车区。勾选候选轨迹后重新预览，下一次执行时按需发布，取消勾选后再预览可关闭。对比计时时关闭此选项。
+巡检速度与[设备的 Move 和 SpeedLevel 接口](https://github.com/unitreerobotics/unitree_sdk2_python/blob/814556d15970dd2ecf1c9984e845ca02ab07e206/unitree_sdk2py/as2/sport/sport_client.py)分别管理。厂家规格、室内仿真设定见 [as2.py](../../shared/as2.py)。当前 Nav2 前进上限为 0.50 m/s、转向上限为 1.40 rad/s。MPPI 全程可采样横移（±0.25 m/s）、后退（至 −0.35 m/s）和组合运动。速度平滑与碰撞监控始终位于控制器下游。高级图层可独立查看规划、局部预测、候选轨迹、扫掠圆和停车区。勾选候选轨迹后重新预览，下一次执行时按需发布，取消勾选后再预览可关闭。对比计时时关闭此选项。
 
 单击普通目标时采用 Smac State Lattice 的 ALL_DIRECTION 搜索。在预览阶段为当前站选择终点角，之后由 NavigateToPose 调用含精确终点校验的行为树，按选定角重规划。恢复与新一圈会重新选择未完成自动站点的角度。定向点始终保留输入值，包括 0°。仿真只执行 WaitAtWaypoint 的等待动作。详见[基线、评测与限制](../navigation/navigation-bench.md)。
 

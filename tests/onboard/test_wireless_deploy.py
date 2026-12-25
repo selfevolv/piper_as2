@@ -4,7 +4,7 @@ from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import Mock, patch
 
-from script.deployment import releases, release_history
+from scripts.deployment import releases, release_history
 
 
 class ReleaseTransport(unittest.TestCase):

@@ -6,16 +6,23 @@ import {useLivePose} from '../../communication/useLivePose.js'
 import {localRobot,localStage} from './localStage.js'
 import * as THREE from 'three'
 import {OrbitControls} from 'three/addons/controls/OrbitControls.js'
-import {scanScene,scanXYZ} from './scanLayers.js'
+import {placeCloud,scanScene,scanXYZ} from './scanLayers.js'
+import {useAccumulatedCloud} from './useAccumulatedCloud.js'
 
 const props=defineProps(['layers','pose','state','planner','path','visible'])
 const scan=computed(()=>props.planner==='SCAN')
+const historySelected=ref(false)
+const history=computed(()=>scan.value&&historySelected.value)
 const canvas=ref(null),count=ref(0),samples=ref(0),error=ref('')
 let renderer,controls,resize,scene,camera,cloud,fan,best,obstacles,guide
 let debug,robot
 const lifetime=new AbortController()
 const visibility=useDocumentVisibility()
 const showRobot=computed(()=>props.visible&&visibility.value==='visible')
+const {cloud:accumulated,status:historyStatus}=useAccumulatedCloud(()=>
+ history.value&&showRobot.value&&props.pose?props.state.localView:null)
+const selectedCloud=computed(()=>history.value?accumulated.value:props.layers.cloud)
+const historyAge=computed(()=>accumulated.value?Math.max(0,(performance.now()-accumulated.value.sampled)/1000).toFixed(1):'')
 const modelReady=ref(false),modelFailed=ref(false)
 const {angles,joints}=useLivePose(()=>modelReady.value&&showRobot.value&&!!props.state?.connected)
 const modelStatus=computed(()=>{
@@ -125,7 +132,7 @@ function positions(object,xyz,colors){
 const bytes=data=>Uint8Array.from(atob(data),c=>c.charCodeAt(0))
 function updateCloud(){
  if(!cloud)return
- const data=props.layers.cloud
+ const data=selectedCloud.value
  try{
   const packed=scanXYZ(data?.data)
   const n=packed.length/3
@@ -222,7 +229,14 @@ function updateBest(){
  best.geometry=best.visible?new THREE.TubeGeometry(new THREE.CatmullRomCurve3(vertices),vertices.length*2,.032,8,false):new THREE.BufferGeometry()
  render()
 }
-watchVisible(()=>props.layers.cloud?.data,updateCloud)
+function positionCloud(){
+ if(!cloud)return
+ const layer=history.value?selectedCloud.value:null
+ placeCloud(cloud,layer?.odomToBase,layer?.origin)
+ render()
+}
+watchVisible(()=>selectedCloud.value?.data,updateCloud)
+watchVisible(()=>history.value?selectedCloud.value:null,positionCloud)
 watchVisible(()=>props.layers.fan,updateFan)
 watchVisible(()=>[props.layers.trajectory,props.pose],updateBest)
 watchVisible(()=>[props.layers.grid,props.path,props.pose],updateMap)
@@ -271,7 +285,7 @@ onMounted(()=>{
  try{saved=JSON.parse(sessionStorage.getItem(cameraKey))}catch{}
  setView(saved)
  if(!props.visible)return
- updateCloud();updateFan();updateMap();updateBest()
+ updateCloud();positionCloud();updateFan();updateMap();updateBest()
  for(const key of ['occupied','inflated','attempts'])updateOverlay(key,props.layers[key])
 })
 onBeforeUnmount(()=>{
@@ -289,7 +303,7 @@ onBeforeUnmount(()=>{
  <section class="local-planner" aria-label="三维局部规划">
   <div class="plot">
    <canvas ref="canvas" :aria-label="scan?'三维点云与 SCAN 轨迹':planner==='MPPI'?'三维点云与 MPPI 候选轨迹':'三维点云与局部轨迹'" title="拖动旋转，滚轮缩放"/>
-   <div v-if="error||(state?.connected&&!count&&!totals.occupied)" class="notice">{{error||(!pose?'等待定位':'等待三维点云')}}</div>
+   <div v-if="error||(state?.connected&&!count&&(history||!totals.occupied))" class="notice">{{error||(!pose?'等待定位':history?historyStatus:'等待三维点云')}}</div>
    <div v-if="count||layers.grid?.hits||totals.occupied" class="legend">
     <template v-if="count">低 <i/> 高</template>
     <span v-if="layers.grid?.hits||totals.occupied">■ {{totals.occupied?'三维占用':'障碍投影'}}</span>
@@ -304,7 +318,11 @@ onBeforeUnmount(()=>{
     <button v-for="(label,key) in {occupied:'占用',inflated:'膨胀',search:'A* 搜索',trials:'候选'}" :key="key"
      type="button" :class="key" :aria-pressed="overlays[key]" @click="toggle(key)">{{label}} {{totals[key]??(key==='search'?stats.nodes:stats.candidates)}}</button>
    </div>
-   <div v-if="count">{{count.toLocaleString()}} 点<template v-if="scan&&layers.trajectory"> · B 样条</template><template v-else-if="samples"> · {{samples}} 条候选</template></div>
+   <div v-if="scan" class="cloud-source" role="group" aria-label="点云来源">
+    <button type="button" :aria-pressed="!history" @click="historySelected=false">实时点云</button>
+    <button type="button" :aria-pressed="history" title="DUFOMap 清理动态残影，仅用于显示" @click="historySelected=true">累计点云</button>
+   </div>
+   <div v-if="count">{{count.toLocaleString()}} 点<template v-if="history"> · DUFOMap {{historyAge}} 秒前</template><template v-else-if="scan&&layers.trajectory"> · B 样条</template><template v-else-if="samples"> · {{samples}} 条候选</template></div>
    <details><summary>图例</summary>
    <div>{{modelStatus}} · 网格 0.5 m</div>
    <div v-if="scan&&layers.attempts?.length" class="trace-key">紫点 搜索 · 青线 绕行 {{stats.branches}} · 黄线 初始 · 绿线 候选 · 粉线 优化失败 {{stats.rejected}} · 青绿线 最终</div>
@@ -328,6 +346,9 @@ footer{display:flex;align-items:center;flex-wrap:wrap;padding:5px 12px;color:var
 .scan-switches button.search{color:#d3a1ff}
 .scan-switches button.trials,.scan-switches button.clear{color:#72edb1}
 .scan-switches button[aria-pressed=false]{opacity:.55;text-decoration:line-through}
+.cloud-source{display:flex;background:var(--view-tool);border:1px solid var(--view-edge);border-radius:6px;padding:2px;margin-right:8px}
+.cloud-source button{color:var(--view-muted);font:inherit;background:transparent;border:0;border-radius:4px;padding:1px 7px;cursor:pointer}
+.cloud-source button:hover,.cloud-source button[aria-pressed=true]{background:var(--view-hover);color:var(--view-ink)}
 .trace-key{font-size:11px}
 footer b{color:#ff5ffb}strong{color:#ff7562}
 .plot{position:relative;display:grid;place-items:center;min-height:0}

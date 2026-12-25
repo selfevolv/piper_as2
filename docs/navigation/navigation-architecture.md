@@ -6,7 +6,7 @@
 
 | 入口 | 执行与状态所有者 | 当前导航动作 |
 | --- | --- | --- |
-| 真机网页 `LiveNavigation.vue` | `backend/navigation/mission/navigation_live.py` 经既有 uSLAM String 通道提交；`onboard/navigation/mission/navigation.py:Patrol` 保存任务、索引、返航点和动作句柄，周期上报 | `RosTransport.start` 每站调用 `NavigateToPose`；成功后 `Patrol.finished` 自行递增并提交下一站 |
+| 真机网页 `LiveNavigation.vue` | `workstation/navigation/mission/navigation_live.py` 经既有 uSLAM String 通道提交；`onboard/navigation/mission/navigation.py:Patrol` 保存任务、索引、返航点和动作句柄，周期上报 | `RosTransport.start` 每站调用 `NavigateToPose`；成功后 `Patrol.finished` 自行递增并提交下一站 |
 | 隔离仿真导航 | `mission.py` 保存站点、圈数、暂停和评测状态；`patrol.py:Navigator` 适配 Nav2 | `Navigator.execute` 每站调用 `NavigateToPose`；`Mission.finish_station` 推进站点与圈数 |
 
 这两条链目前都不是整条路线的 `FollowWaypoints`。`onboard/navigation/config/navigation.yaml` 的 lifecycle 列表也没有 waypoint_follower。`patrol.py` 中 Route Server 用于可选路网预览与引导，不负责巡检进度。

@@ -143,7 +143,7 @@ body.platform.replay .workspace>.main{max-width:none;padding:0}
 #localReview .event{display:block;text-align:left;margin:4px 0;width:100%;font-size:13px}
 #playback.wide{grid-template-columns:1fr}
 #playback.wide #playSide{display:none}
-#playSide #analysisTabs{width:100%;position:sticky;top:0;z-index:2;box-shadow:0 0 0 8px white}
+#playSide #analysisTabs{width:100%;position:sticky;top:0;z-index:2;box-shadow:0 0 0 8px var(--panel)}
 #analysisTabs button{flex:1}
 #analysisTabs,#inspection,#topicPane{min-width:0}
 #playSide .bar{flex-wrap:wrap;gap:5px;margin:0;padding:7px 0}
@@ -169,7 +169,7 @@ body.platform.replay .workspace>.main{max-width:none;padding:0}
 #playTools{grid-column:1/-1;padding:7px var(--pad);gap:12px;flex-wrap:wrap;border-bottom:1px solid var(--edge);min-width:0}
 #selectBag{color:var(--brand)}
 #selectBag .bagPicker{display:flex;align-items:center;justify-content:center;gap:6px;border:1px solid var(--edge);height:32px;border-radius:7px;padding:0 10px;position:relative;font-size:13px;color:var(--ink)}
-#selectBag .bagPicker:hover{background:#f4f7fa}
+#selectBag .bagPicker:hover{background:var(--field)}
 #selectBag .bagPicker select{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer}
 #playTools .historySource{white-space:nowrap}
 #pointOptions{margin-left:auto}
@@ -193,7 +193,7 @@ body.platform.replay .workspace>.main{max-width:none;padding:0}
 #playSide .kpis section{padding:0;text-align:left;border:none}
 #playSide .kpis small{font-size:12px;min-height:0;color:var(--muted)}
 #playSide .kpis strong{font-size:17px;line-height:1.45;font-weight:600}
-#playSide .kpis section:nth-child(4){order:-1;grid-column:1/-1;display:flex;align-items:center;justify-content:space-between;padding:7px 11px;background:#f2f6fc;border-radius:6px}
+#playSide .kpis section:nth-child(4){order:-1;grid-column:1/-1;display:flex;align-items:center;justify-content:space-between;padding:7px 11px;background:var(--field);border-radius:6px}
 #playSide .kpis section:nth-child(4) strong{color:var(--ink)}
 #playSide #signals{border-top:1px solid var(--edge);flex:1;min-height:176px;display:flex}
 #playSide #imuPanel .bar{padding:11px 0 6px;gap:4px;flex-wrap:wrap}
@@ -212,9 +212,9 @@ body.platform.replay .workspace>.main{max-width:none;padding:0}
 #continuity[data-state=unknown]{color:var(--muted)}
 #continuity[data-state=good],#inspection #qImu[data-state=good]{color:#087856}
 #inspection #qImu::before{content:"";width:6px;height:6px;border-radius:50%;background:currentColor}
-#coverage{display:grid;grid-template-columns:1fr 1fr;margin-top:10px;padding:12px 0;background:#f3f7fc;border-radius:8px}
+#coverage{display:grid;grid-template-columns:1fr 1fr;margin-top:10px;padding:12px 0;background:var(--field);border-radius:8px}
 #coverage>div{min-width:0;padding-inline:clamp(8px,1vw,15px)}
-#coverage>div+div{border-left:1px solid #dae4f1}
+#coverage>div+div{border-left:1px solid var(--edge)}
 #coverage span,#coverage small{font-size:12px;color:var(--muted)}
 #coverage b{font-size:19px;line-height:1.4;font-weight:600}
 #coverage>div>div{margin-top:3px}
@@ -222,12 +222,12 @@ body.platform.replay .workspace>.main{max-width:none;padding:0}
 #qIssues{padding-top:0;border:0}
 #issue{display:grid;gap:5px;max-height:132px;overflow:auto;scrollbar-width:thin;margin-top:8px}
 #issue button{display:flex;width:100%;min-width:0;align-items:center;text-align:left;gap:8px;padding:8px 9px;min-height:37px;
-  border:1px solid var(--edge);border-radius:7px;background:white;box-shadow:none;font-size:12px;line-height:1.4;color:#354b65}
+  border:1px solid var(--edge);border-radius:7px;background:var(--panel);box-shadow:none;font-size:12px;line-height:1.4;color:var(--ink)}
 #issue b{flex:none;color:var(--brand);font-weight:600}
 #issue span{overflow-wrap:anywhere;flex:1}
-#issue small{font-size:12px;color:#a84b08}
+#issue small{font-size:12px;color:var(--warning,#a84b08)}
 #issue svg{color:#8596ad;flex:none}
-#issue button:is(:hover,[aria-current=true]){background:#f1f6ff;border-color:#b8cff9}
+#issue button:is(:hover,[aria-current=true]){background:var(--tint);border-color:var(--accent)}
 #issue button:focus-visible{outline-offset:-2px}
 #scanTime dl{margin:7px 0 0;display:grid;gap:5px}
 #scanTime dl>div{display:flex;justify-content:space-between;align-items:baseline;gap:8px}

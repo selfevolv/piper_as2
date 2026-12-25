@@ -1,4 +1,6 @@
 <script setup>
+import Input from '../../shared/ui/Input.vue'
+import Button from '../../shared/ui/Button.vue'
 import LoadingHint from '../../shared/components/LoadingHint.vue'
 import {computed,defineAsyncComponent,inject,nextTick,ref,watch} from 'vue'
 import {useEventListener,onClickOutside} from '@vueuse/core'
@@ -179,44 +181,44 @@ useEventListener(document,'keydown',e=>{
       </label>
       <div class="originFilter">来源
         <div id="resourceOrigins" role="group" aria-label="资源来源" class="ws-switch">
-          <button v-for="(title,id) in origins" :key="id" :data-origin="id" :aria-pressed="origin===id"
-            @click="origin=id;clear()">{{ title }}</button>
+          <Button variant="ghost" size="sm" v-for="(title,id) in origins" :key="id" :data-origin="id" :aria-pressed="origin===id"
+            @click="origin=id;clear()">{{ title }}</Button>
         </div>
       </div>
     </div>
   </Teleport>
   <div class="libraryBar">
     <div id="resourceTypes" role="group" aria-label="资源类型" v-if="!trash">
-      <button v-for="(title,id) in types" :key="id" :data-type="id" :aria-pressed="filter===id"
-        @click="changeTab(id)">{{ title }}<small>{{ count(id) }}</small></button>
+      <Button variant="ghost" size="sm" v-for="(title,id) in types" :key="id" :data-type="id" :aria-pressed="filter===id"
+        @click="changeTab(id)">{{ title }}<small>{{ count(id) }}</small></Button>
     </div>
     <div class="libraryTools" :hidden="chosen.length>=2">
-      <label class="librarySearch"><SvgIcon name="find" :size="16"/><input type="search" id="resourceSearch" v-model="query" aria-label="搜索资源" placeholder="搜索名称、版本或日期"></label>
+      <label class="librarySearch"><SvgIcon name="find" :size="16"/><Input type="search" id="resourceSearch" v-model="query" aria-label="搜索资源" placeholder="搜索名称、版本或日期"/></label>
       <select v-if="!trash" id="resourceTime" v-model="time" aria-label="资源时间">
         <option v-for="(name,id) in times" :key="id" :value="id">{{ name }}</option>
       </select>
-      <button v-if="!trash" class="compareRuns" @click="compare" title="运行对比"><SvgIcon name="layers"/>对比</button>
-    <button class="ws-tool" title="刷新资源" aria-label="刷新资源" @click="$emit('refresh')"><SvgIcon name="reset"/></button>
+      <Button variant="ghost" size="sm" v-if="!trash" class="compareRuns" @click="compare" title="运行对比"><SvgIcon name="layers"/>对比</Button>
     <select id="resourceSort" v-model="sort" aria-label="资源排序">
       <option value="recent">最新优先</option><option value="oldest">最早优先</option><option value="name">按名称</option>
       <option value="size">文件大小</option><option value="duration">录制时长</option>
     </select>
+    <Button variant="outline" size="icon-sm" title="仅刷新资源列表" aria-label="刷新资源" @click="$emit('refresh')"><SvgIcon name="reset"/></Button>
     <div id="resourceLayout" class="ws-switch" role="group" aria-label="显示方式">
-      <button v-for="[id,label] in [['list','列表视图'],['cards','缩略图视图']]" :key="id" class="ws-tool"
-        :title="label" :aria-label="label" :aria-pressed="mode===id" :data-layout="id" @click="mode=id"><SvgIcon :name="id"/></button>
+      <Button variant="ghost" size="icon-sm" v-for="[id,label] in [['list','列表视图'],['cards','缩略图视图']]" :key="id" class="ws-tool"
+        :title="label" :aria-label="label" :aria-pressed="mode===id" :data-layout="id" @click="mode=id"><SvgIcon :name="id"/></Button>
     </div>
   </div>
   <div id="bulk" :hidden="chosen.length<2">
     <b>已选 {{ chosen.length }} 项</b>
-    <button v-if="!trash&&eligible.length" @click="action('classify')">批量归类</button>
-    <button v-if="chosen.length===2&&chosen.every(isRun)" @click="compare">运行对比</button>
-    <button @click="action(trash?'restore':'export')">{{ trash?'恢复':'批量导出' }}</button>
-    <button v-if="!readonly" class="warn" @click="action(trash?'purge':'trash')">{{ trash?'永久删除':'移入回收站' }}</button>
-    <button aria-label="取消选择" class="ws-tool" @click="clear"><SvgIcon name="close"/></button>
+    <Button variant="outline" size="sm" v-if="!trash&&eligible.length" @click="action('classify')">批量归类</Button>
+    <Button variant="outline" size="sm" v-if="chosen.length===2&&chosen.every(isRun)" @click="compare">运行对比</Button>
+    <Button variant="outline" size="sm" @click="action(trash?'restore':'export')">{{ trash?'恢复':'批量导出' }}</Button>
+    <Button variant="ghost" size="sm" v-if="!readonly" class="warn" @click="action(trash?'purge':'trash')">{{ trash?'永久删除':'移入回收站' }}</Button>
+    <Button variant="ghost" size="icon-sm" aria-label="取消选择" class="ws-tool" @click="clear"><SvgIcon name="close"/></Button>
   </div>
   </div>
   <div v-if="error&&!pending" class="dataError" role="alert">
-    <SvgIcon name="warning"/><span>{{ error }}</span><button @click="$emit('refresh')">重试</button>
+    <SvgIcon name="warning"/><span>{{ error }}</span><Button variant="outline" size="sm" @click="$emit('refresh')">重试</Button>
   </div>
   <div id="resourceDesk" :aria-busy="pending">
     <div id="libraryScroll" ref="scroll" tabindex="0" aria-label="资源" :data-layout="mode" :style="{'--cols':template}"
@@ -237,7 +239,7 @@ useEventListener(document,'keydown',e=>{
             <small class="resourceOrigin" :data-origin="originOf(row)" :title="row.originNote">{{ sourceLabel(row) }}</small>
           </div>
           <span v-for="k in mode==='cards'?['类型',trash?'删除时间':'创建时间']:cols" :key="k" class="dcCell" :title="String(fields(row)[k]??'')">{{ fields(row)[k]??'—' }}</span>
-          <button class="ws-tool" title="更多操作" aria-label="更多操作" @click.stop="context($event,row)"><SvgIcon name="more"/></button>
+          <Button variant="ghost" size="icon-sm" class="ws-tool" title="更多操作" aria-label="更多操作" @click.stop="context($event,row)"><SvgIcon name="more"/></Button>
         </article>
       </div>
       <div v-if="!shown.length&&(pending||!error)" id="libraryStatus" class="dataState" role="status">
@@ -245,9 +247,9 @@ useEventListener(document,'keydown',e=>{
         <template v-else>
           <SvgIcon :name="filteredBy?'find':trash?'trash':'data'" :size="36"/>
           <b>{{ emptyTitle }}</b>
-          <button v-if="filteredBy" @click="reset">清除筛选</button>
-          <button v-else-if="trash" @click="$emit('show','#library')">返回资源库</button>
-          <button v-else-if="filter!=='all'" @click="changeTab('all')">查看全部资源</button>
+          <Button variant="ghost" size="sm" v-if="filteredBy" @click="reset">清除筛选</Button>
+          <Button variant="outline" size="sm" v-else-if="trash" @click="$emit('show','#library')">返回资源库</Button>
+          <Button variant="ghost" size="sm" v-else-if="filter!=='all'" @click="changeTab('all')">查看全部资源</Button>
         </template>
       </div>
     </div>
@@ -256,43 +258,58 @@ useEventListener(document,'keydown',e=>{
       <div class="ws-heading">
         <h2 id="detailName" :title="single.name">{{ single.name }}</h2>
         <small v-if="readonly">只读</small>
-        <button class="ws-tool" title="重命名" aria-label="重命名" v-if="!trash&&!readonly" @click="action('rename')"><SvgIcon name="edit"/></button>
-        <button class="ws-tool" title="收起资源详情" aria-label="收起资源详情" @click="collapsed=true"><SvgIcon name="close"/></button>
+        <Button variant="ghost" size="icon-sm" class="ws-tool" title="重命名" aria-label="重命名" v-if="!trash&&!readonly" @click="action('rename')"><SvgIcon name="edit"/></Button>
+        <Button variant="ghost" size="icon-sm" class="ws-tool" title="收起资源详情" aria-label="收起资源详情" @click="collapsed=true"><SvgIcon name="close"/></Button>
       </div>
       <div class="detailBody">
       <ResourceCard id="quickView" :items="items" v-if="visible&&!trash" :item="single" interactive/>
       <template v-if="!trash">
         <MapLink v-if="single.type==='map'" :item="single"/>
         <a v-else-if="href" class="mapLink" :href="href" @click="openPatrol"><SvgIcon name="trail"/>在导航中打开</a>
-        <button v-if="eligible.length" class="assignResource" @click="action('classify')">归类场景与来源</button>
+        <Button variant="ghost" size="sm" v-if="eligible.length" class="assignResource" @click="action('classify')">归类场景与来源</Button>
       </template>
       <ResourceFacts :item="single" :items="items" @select="$emit('show','#view/'+$event)"/>
       </div>
       <div id="detailActions">
-        <button class="dcPrimary" @click="open(single)">{{ trash?'恢复':openTitle(single) }}</button>
-        <button v-if="!trash" class="ws-tool" title="导出" aria-label="导出" @click="action('export')"><SvgIcon name="download"/></button>
-        <button class="ws-tool" title="更多操作" aria-label="更多操作" @click="context($event,single)"><SvgIcon name="more"/></button>
+        <Button size="sm" class="dcPrimary" @click="open(single)">{{ trash?'恢复':openTitle(single) }}</Button>
+        <Button variant="ghost" size="icon-sm" v-if="!trash" class="ws-tool" title="导出" aria-label="导出" @click="action('export')"><SvgIcon name="download"/></Button>
+        <Button variant="ghost" size="icon-sm" class="ws-tool" title="更多操作" aria-label="更多操作" @click="context($event,single)"><SvgIcon name="more"/></Button>
       </div>
     </aside>
   </div>
   <div id="libraryFoot">
-    <button v-if="single" class="togglePreview" :aria-expanded="!collapsed" @click="collapsed=!collapsed"><SvgIcon name="fold"/>{{ collapsed?'展开详情':'收起详情' }}</button>
-    <button v-if="!trash&&focusedType" @click="changeTab(filter)">{{ {point:'只看巡检点',route:'只看路线',result:'只看执行结果'}[focusedType] }} ×</button>
-    <button v-if="filteredBy&&shown.length" @click="reset">清除筛选</button>
+    <Button variant="ghost" size="sm" v-if="single" class="togglePreview" :aria-expanded="!collapsed" @click="collapsed=!collapsed"><SvgIcon name="fold"/>{{ collapsed?'展开详情':'收起详情' }}</Button>
+    <Button variant="ghost" size="sm" v-if="!trash&&focusedType" @click="changeTab(filter)">{{ {point:'只看巡检点',route:'只看路线',result:'只看执行结果'}[focusedType] }} ×</Button>
+    <Button variant="ghost" size="sm" v-if="filteredBy&&shown.length" @click="reset">清除筛选</Button>
     <span id="resourceCount" role="status">{{ pending?(shown.length?'正在刷新…':''):'共 '+shown.length+' 项' }}{{ single?'　已选 1 项':'' }}</span>
-    <button id="storage" @click="$emit('action','configure')">存储空间　{{ bytes(storage.used) }}　/　可用 {{ bytes(storage.free) }}</button>
-    <button id="trash" :hidden="trash" @click="$emit('show','#trash')"><SvgIcon name="trash"/>回收站 {{ items.filter(x=>x.deleted).length }}</button>
+    <Button variant="ghost" size="sm" id="storage" @click="$emit('action','configure')" title="存储设置">资源占用 {{ bytes(storage.used) }}<SvgIcon name="next" :size="13"/></Button>
+    <Button variant="ghost" size="sm" id="trash" :hidden="trash" @click="$emit('show','#trash')"><SvgIcon name="trash"/>回收站 {{ items.filter(x=>x.deleted).length }}</Button>
   </div>
   <div v-if="popup" ref="menu" class="dcMenu" role="group" aria-label="资源操作" :style="popup" @keydown.down.stop.prevent="moveMenu" @keydown.up.stop.prevent="moveMenu">
     <template v-if="single&&!trash">
-      <button @click="open(single)">{{ openTitle(single) }}</button>
-      <button v-if="!readonly" @click="action('rename')">重命名</button>
-      <button @click="copy">复制资源名称</button>
+      <Button variant="ghost" size="sm" @click="open(single)">{{ openTitle(single) }}</Button>
+      <Button variant="outline" size="sm" v-if="!readonly" @click="action('rename')">重命名</Button>
+      <Button variant="outline" size="sm" @click="copy">复制资源名称</Button>
     </template>
-    <button v-if="!trash&&eligible.length" @click="action('classify')">归类场景与来源</button>
-    <button @click="action(trash?'restore':'export')">{{ trash?'恢复':'导出' }}</button>
-    <button v-if="!readonly" class="warn" @click="action(trash?'purge':'trash')">{{ trash?'永久删除':'移入回收站' }}</button>
+    <Button variant="outline" size="sm" v-if="!trash&&eligible.length" @click="action('classify')">归类场景与来源</Button>
+    <Button variant="outline" size="sm" @click="action(trash?'restore':'export')">{{ trash?'恢复':'导出' }}</Button>
+    <Button variant="ghost" size="sm" v-if="!readonly" class="warn" @click="action(trash?'purge':'trash')">{{ trash?'永久删除':'移入回收站' }}</Button>
   </div>
   <RunCompare v-if="pair&&visible&&!trash" :runs="runs" :initial="pair" @close="pair=null"/>
 </div>
 </template>
+
+<style scoped>
+#libraryPanel .libraryBar{gap:8px 16px;padding-block:9px;background:var(--panel)}
+.libraryBar #resourceTypes{gap:3px;height:auto;padding:3px;background:var(--field);border-radius:9px}
+#resourceTypes button[data-slot]{padding:0 9px;gap:5px;height:30px;font-size:13px;border:0;border-radius:6px}
+#resourceTypes button[data-slot][aria-pressed=true]{background:var(--panel);color:var(--ink);box-shadow:0 1px 3px #0002}
+#resourceTypes button[data-slot] small{margin:0;min-width:0;color:var(--muted);background:none;padding:0}
+#libraryPanel .libraryTools,#libraryPanel #bulk{min-height:36px}
+.libraryBar .librarySearch{height:34px}
+.libraryBar #resourceSearch{padding:0;border:0;background:transparent;color:var(--ink);box-shadow:none;height:30px;font-size:13px}
+.dcMenu button[data-slot]{justify-content:flex-start;width:100%;border:0;background:none;box-shadow:none}
+#libraryFoot button[data-slot]{height:28px}
+#libraryPanel #bulk button.warn{color:var(--danger)}
+@media(max-width:1350px){.libraryBar #resourceTypes{max-width:100%}}
+</style>

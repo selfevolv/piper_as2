@@ -38,11 +38,12 @@ const readings=computed(()=>{
 </template>
 
 <style scoped>
-.readings{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:20px 5%;margin:24px 4px 12px}
+.readings{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:16px 4%;margin:18px 0 10px;padding:18px 20px;border:1px solid var(--edge);background:var(--panel);border-radius:12px}
+.readings>div{min-width:0}
 .metric{display:flex;align-items:center;gap:8px;color:var(--muted)}
 .value{margin:7px 0 10px;font-size:clamp(20px,2.5cqi,27px);font-weight:600;line-height:1.3}
 small{font-size:14px;font-weight:400;color:var(--muted)}
-.track{height:6px;border-radius:5px;background:var(--edge);overflow:hidden}
+.track{height:4px;border-radius:5px;background:var(--edge);overflow:hidden}
 .track i{display:block;height:100%;border-radius:inherit;background:var(--link)}
 details{color:var(--muted);font-size:12px;padding:0}
 summary{width:max-content;cursor:pointer}

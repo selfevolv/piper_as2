@@ -1,23 +1,28 @@
 import {computed,ref,shallowRef,watch} from 'vue'
 import {useDocumentVisibility} from '@vueuse/core'
-import {positions,previewFrame} from '../../perception/cloud/pcd'
+import {voxelGrid,cellSize} from '../../shared/renderers/sceneVoxels.js'
+import {mapCloud,previewFrame} from '../../perception/cloud/pcd'
 
-// Live scans are in the factory odometry frame. Keep them separate from the registered
-// recording preview and the final PCD, even when reconnecting to the same job.
-export function useCaptureCloud(device,task,enabled,starting){
+export function useCaptureCloud(device,task,panes,staticMap){
   const visibility=useDocumentVisibility()
   const live=shallowRef(null),saved=shallowRef(null)
   const message=ref(''),resultMessage=ref(''),retry=ref(0)
-  const wantsResult=ref(false)
   const resultId=computed(()=>task.value.phase==='synced'&&task.value.id||'')
-  const available=computed(()=>enabled.value&&device.connected)
-  const preview=computed(()=>available.value&&!starting.value&&
-    ['idle','recorded','failed','offline','synced'].includes(task.value.phase)&&!(resultId.value&&wantsResult.value))
-  watch(()=>task.value.phase,(phase,previous)=>{
-    if(phase==='starting'||phase==='recording')wantsResult.value=false
-    if(phase==='synced'&&['closing','processing','ready','syncing','retry','recording'].includes(previous))
-      wantsResult.value=true
-  },{flush:'sync'})
+  const history=shallowRef(null)
+  const grid=voxelGrid()
+  let stamp
+  function reset(){
+    grid.clear()
+    history.value=null
+    stamp=null
+  }
+  const accumulate=computed(()=>!task.value.preview&&!resultId.value&&
+    ['idle','offline','starting','recording'].includes(task.value.phase))
+  // Keep the last accumulation through stop, clear it across jobs or odom sessions.
+  watch([()=>device.panel.identity,()=>device.connected,()=>task.value.job,
+    ()=>task.value.phase==='starting',()=>!!task.value.preview||!!resultId.value],reset,{flush:'sync'})
+  const preview=computed(()=>device.connected&&
+    (panes.value.includes('live')||accumulate.value&&panes.value.includes('cloud')))
 
   watch([preview,()=>device.panel.identity,visibility,retry],([on,,visible],_,cleanup)=>{
     live.value=null
@@ -37,8 +42,24 @@ export function useCaptureCloud(device,task,enabled,starting){
     ws.onopen=next
     ws.onmessage=event=>{
       clearTimeout(timer)
-      live.value=previewFrame(event.data)
-      message.value=live.value?'实时预览':'等待雷达点云'
+      let packet
+      try{packet=JSON.parse(event.data)}
+      catch{
+        live.value=null
+        message.value='雷达预览格式不匹配，请重启工作台服务'
+        return
+      }
+      const scan=previewFrame(packet.data)
+      live.value=scan&&packet.pose?{xyz:scan.xyz,pose:packet.pose}:null
+      message.value=!scan?'等待雷达点云':!packet.calibrated?'缺少雷达安装高度标定':!packet.pose?'等待同步位姿':''
+      if(scan&&accumulate.value){
+        const time=BigInt(packet.stamp)
+        if(stamp!=null&&time<stamp)reset()
+        stamp=time
+        const before=grid.length
+        grid.accumulate(scan.xyz)
+        if(grid.length!==before)history.value={xyz:grid.xyz,step:cellSize,cameraInit:false}
+      }
       next()
     }
     ws.onclose=event=>{
@@ -54,22 +75,19 @@ export function useCaptureCloud(device,task,enabled,starting){
     })
   },{immediate:true,flush:'sync'})
 
-  watch(()=>!preview.value&&!starting.value&&resultId.value,async(id,_,cleanup)=>{
-    saved.value=null
+  watch([resultId,()=>staticMap.value?.id],async([id,mapId],[previousId],cleanup)=>{
+    if(id!==previousId)saved.value=null
     resultMessage.value=''
     if(!id)return
     const request=new AbortController()
     cleanup(()=>request.abort())
     resultMessage.value='读取建图结果…'
     try{
-      const res=await fetch('./maps/cloud?id='+encodeURIComponent(id),{signal:request.signal})
-      if(!res.ok)throw Error()
-      const xyz=await positions(res)
-      if(!xyz.length||xyz.length%3)throw Error()
-      if(!request.signal.aborted)saved.value={xyz,cameraInit:true}
-    }catch{
-      if(!request.signal.aborted)resultMessage.value='无法读取建图点云'
+      const xyz=await mapCloud(mapId||id,staticMap.value?.staticPoints,request.signal)
+      if(!request.signal.aborted)saved.value={xyz,cameraInit:!mapId}
+    }catch(e){
+      if(!request.signal.aborted)resultMessage.value=e.message
     }
   },{immediate:true})
-  return {available,preview,live,saved,message,resultMessage,wantsResult}
+  return {history,live,saved,message,resultMessage}
 }

@@ -1,7 +1,24 @@
 import test from 'node:test'
 import {cellSize,sceneCloud} from '../../frontend/shared/renderers/sceneVoxels.js'
 import assert from 'node:assert/strict'
+import {layoutPins} from '../../frontend/navigation/map/pinLayout.js'
 import {knownArea,fitMap} from '../../frontend/shared/renderers/mapView.js'
+
+test('dense station labels keep their real anchors, heading grip and toolbar clearance',()=>{
+  const points=Array.from({length:9},(_,i)=>Object.freeze({x:130+i*6,y:190+i%3*8,yaw:i*10}))
+  const labels=layoutPins(points,380,300,{bottom:82,fixed:2,ring:40})
+  assert.equal(labels[2],points[2])
+  labels.forEach((p,i)=>{
+    assert.equal(p.anchor??p,points[i])
+    assert.equal(p.yaw,points[i].yaw)
+    // The editing handle remains on the point even when the robot is near the edge.
+    if(i!==2){
+      assert.ok(p.y+16<=300-82)
+      assert.ok(Math.hypot(p.x-labels[2].x,p.y-labels[2].y)>=40+16)
+    }
+    for(const q of labels.slice(0,i))assert.ok(Math.hypot(q.x-p.x,q.y-p.y)>=32)
+  })
+})
 
 test('frame uses the open floor, ignoring unknown borders and isolated obstacle returns',()=>{
   const cells=[0,127,127,127,127,127,254,254,127,127,254,254]

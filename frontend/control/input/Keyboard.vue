@@ -18,3 +18,17 @@ const {keyRows, control, slot} = inject('controls')
   </div>
 </div>
 </template>
+
+<style scoped>
+.keyboard-scroll .keyboard{border:0;border-radius:12px;background:var(--surface);padding:10px}
+.keyboard-scroll .keyboard-row{gap:7px}
+.keyboard-scroll .keyboard-slot :deep(.keyboard-key){border-radius:8px;border-width:1px}
+.keyboard-scroll .keyboard-slot :deep(button.keyboard-key:not(.pressed)){
+  border-color:color-mix(in srgb,var(--key-color,var(--ink)) 15%,var(--edge));
+  box-shadow:0 2px 0 var(--edge)
+}
+.keyboard-scroll .keyboard-slot :deep(span.keyboard-key){background:transparent;border-color:transparent;color:var(--muted)}
+.keyboard-scroll .keyboard-slot :deep(.keyboard-key.pressed){transform:translateY(2px);padding-top:5px}
+.keyboard-scroll .keyboard-slot :deep(kbd){font:600 14px/1.2 var(--ui-font)}
+.keyboard-scroll .keyboard-slot :deep(.keyboard-key svg){width:15px;height:15px;fill:none;stroke:currentColor;stroke-width:2;flex:none}
+</style>

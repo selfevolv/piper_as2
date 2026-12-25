@@ -1,4 +1,6 @@
 <script setup>
+import Button from '../ui/Button.vue'
+
 import {nextTick,onBeforeUnmount,shallowRef,useTemplateRef} from 'vue'
 
 const dialog=useTemplateRef('dialog')
@@ -38,12 +40,12 @@ defineExpose({ask})
     <dialog ref="dialog" class="ws-modal switchPrompt" aria-labelledby="switchTitle" aria-describedby="switchEffects"
             @cancel.prevent="finish()" @keydown.space="onSpace">
       <template v-if="request">
-        <h2 id="switchTitle">切换{{request.kind}}到「{{request.name}}」？</h2>
+        <h2 id="switchTitle">{{request.title ?? `切换${request.kind}到「${request.name}」？`}}</h2>
         <p id="switchEffects">{{ request.effects }}</p>
         <div>
-          <button autofocus type="button" class="ws-action" id="keepCurrent" @click="finish()">取消</button>
-          <button v-if="request.stop" type="button" class="ws-action brake" @click="stop">停止</button>
-          <button type="button" class="ws-action primary" id="confirmSwitch" @click="finish(true)">{{request.action}}</button>
+          <Button variant="outline" size="sm" autofocus type="button" id="keepCurrent" @click="finish()">取消</Button>
+          <Button variant="ghost" size="sm" v-if="request.stop" type="button" class="ws-action brake" @click="stop">停止</Button>
+          <Button size="sm" type="button" id="confirmSwitch" @click="finish(true)">{{request.action}}</Button>
         </div>
       </template>
     </dialog>

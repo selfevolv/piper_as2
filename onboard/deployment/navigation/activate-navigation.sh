@@ -6,6 +6,7 @@ root=$(dirname "$release_dir")
 release=$(basename "$release_dir")
 [[ $release =~ ^nav-[0-9a-f]{16}$ ]]
 unit=as2-navigation.service
+supervisor=as2-lifecycle.service
 unit_dir="$HOME/.config/systemd/user"
 mkdir -p "$unit_dir" "$root/logs"
 exec 8>"$root/logs/navigation-release.lock"
@@ -24,22 +25,33 @@ restore() {
         valid_release "$previous" && test -d "$root/$previous"
         (cd "$root/$previous" && sha256sum -c "$snapshot/release.SHA256SUMS")
     fi
-    systemctl --user stop "$unit" || true
-    systemctl --user disable "$unit" || true
+    if [[ -e $unit_dir/$unit || -L $unit_dir/$unit ]]; then
+        systemctl --user stop "$unit"
+        systemctl --user disable "$unit" || true
+    fi
+    if [[ -e $unit_dir/$supervisor || -L $unit_dir/$supervisor ]]; then
+        systemctl --user stop "$supervisor"
+        systemctl --user disable "$supervisor" || true
+    fi
     if [[ -n $previous ]]; then
         atomic_link "$previous" "$root/navigation-current"
     elif [[ -L $root/navigation-current ]]; then
         unlink "$root/navigation-current"
     fi
-    if [[ -f $snapshot/previous-unit.service ]]; then
-        cp "$snapshot/previous-unit.service" "$unit_dir/$unit.restore.$$"
-        mv -Tf "$unit_dir/$unit.restore.$$" "$unit_dir/$unit"
-    elif [[ -e $unit_dir/$unit || -L $unit_dir/$unit ]]; then
-        unlink "$unit_dir/$unit"
-    fi
+    local service
+    for service in "$supervisor" "$unit"; do
+        if [[ -f $snapshot/$service ]]; then
+            cp "$snapshot/$service" "$unit_dir/$service.restore.$$"
+            mv -Tf "$unit_dir/$service.restore.$$" "$unit_dir/$service"
+        elif [[ -e $unit_dir/$service || -L $unit_dir/$service ]]; then
+            unlink "$unit_dir/$service"
+        fi
+    done
     systemctl --user daemon-reload
-    if [[ $(cat "$snapshot/enabled") == true ]]; then systemctl --user enable "$unit"; fi
-    if [[ $(cat "$snapshot/active") == true ]]; then systemctl --user start "$unit"; fi
+    for service in "$supervisor" "$unit"; do
+        if [[ $(cat "$snapshot/$service.enabled") == true ]]; then systemctl --user enable "$service"; fi
+        if [[ $(cat "$snapshot/$service.active") == true ]]; then systemctl --user start "$service"; fi
+    done
 }
 if [[ ${1:-} == --rollback ]]; then
     saved=$(readlink "$root/logs/navigation-previous-snapshot")
@@ -54,23 +66,28 @@ previous=$(readlink "$root/navigation-current" || true)
 [[ -z $previous ]] || { valid_release "$previous" && test -d "$root/$previous"; }
 snapshot=$(mktemp -d "$root/logs/navigation-snapshot-$release-XXXXXXXX")
 printf '%s\n' "$previous" >"$snapshot/previous-link"
-if systemctl --user is-active --quiet "$unit"; then echo true; else echo false; fi >"$snapshot/active"
-if systemctl --user is-enabled --quiet "$unit"; then echo true; else echo false; fi >"$snapshot/enabled"
-# Copy effective installed bytes, including a regular unit edited since release.
-if [[ -e $unit_dir/$unit ]]; then cp -L "$unit_dir/$unit" "$snapshot/previous-unit.service"; fi
+for service in "$unit" "$supervisor"; do
+    if systemctl --user is-active --quiet "$service"; then echo true; else echo false; fi >"$snapshot/$service.active"
+    if systemctl --user is-enabled --quiet "$service"; then echo true; else echo false; fi >"$snapshot/$service.enabled"
+    if [[ -e $unit_dir/$service ]]; then cp -L "$unit_dir/$service" "$snapshot/$service"; fi
+done
 if [[ -n $previous ]]; then
     (cd "$root/$previous" && find . -maxdepth 1 -type f -print0 | sort -z | xargs -0 -r sha256sum) >"$snapshot/release.SHA256SUMS"
 else
     : >"$snapshot/release.SHA256SUMS"
 fi
-(cd "$snapshot" && sha256sum previous-link active enabled release.SHA256SUMS >SHA256SUMS
- if [[ -f previous-unit.service ]]; then sha256sum previous-unit.service >>SHA256SUMS; fi)
+(cd "$snapshot" && sha256sum previous-link as2-*.service* release.SHA256SUMS >SHA256SUMS)
 trap 'trap - ERR; restore "$snapshot"; exit 1' ERR
-if [[ $(cat "$snapshot/active") == true ]]; then systemctl --user stop "$unit"; fi
+for service in "$unit" "$supervisor"; do
+    if [[ $(cat "$snapshot/$service.active") == true ]]; then systemctl --user stop "$service"; fi
+done
 atomic_link "$release" "$root/navigation-current"
-atomic_link "$release_dir/$unit" "$unit_dir/$unit"
+for service in "$supervisor" "$unit"; do
+    atomic_link "$release_dir/$service" "$unit_dir/$service"
+done
 systemctl --user daemon-reload
-systemctl --user enable --now "$unit"
+systemctl --user enable --now "$supervisor" "$unit"
+systemctl --user is-active --quiet "$supervisor"
 systemctl --user is-active --quiet "$unit"
 if [[ -n $previous && $previous != "$release" ]]; then atomic_link "$previous" "$root/navigation-previous"; fi
 atomic_link "$(basename "$snapshot")" "$root/logs/navigation-previous-snapshot"

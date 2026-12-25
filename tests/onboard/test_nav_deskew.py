@@ -5,7 +5,7 @@ import unittest
 import numpy as np
 
 from onboard.perception.lidar.nav_deskew import HeightPairs, body_points, interpolate, leveled
-from onboard.perception.lidar.nav_perception import navigation_scan
+from onboard.perception.lidar.nav_perception import scan_and_cloud
 from onboard.mapping.localization.nav_sensors import rigid
 from onboard.mapping.localization.nav_factory import FactoryFrames
 
@@ -27,9 +27,10 @@ class FactoryDeskew(unittest.TestCase):
         mount = rigid([.3, 0, .4, .5, .5, .5, .5])
         current = rigid([.31, .02, .39, .51, .48, .52, .49])
         body = body_points(level, current, mount)
-        np.testing.assert_allclose(body @ current[:3, :3].T + current[:3, 3],
-                                   [[1, 0, .2], [.5, 0, 0]], atol=1e-6)
-        ranges = navigation_scan(body, current)['ranges']
+        scan, cloud = scan_and_cloud(body, current)
+        # The height cut applies only to the scan. SCAN still needs the ground.
+        np.testing.assert_allclose(cloud, [[1, 0, .2], [.5, 0, 0]], atol=1e-6)
+        ranges = scan['ranges']
         self.assertEqual(np.flatnonzero(np.isfinite(ranges)).tolist(), [90])
         self.assertAlmostEqual(ranges[90], 1.)
 

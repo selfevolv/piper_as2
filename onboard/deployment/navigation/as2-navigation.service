@@ -1,12 +1,15 @@
 [Unit]
 Description=AS2 web Nav2 task bridge
-After=network-online.target
-Wants=network-online.target
+After=network-online.target as2-lifecycle.service
+Wants=network-online.target as2-lifecycle.service
 
 [Service]
 Type=simple
 WorkingDirectory=/home/unitree/as2_platform
 EnvironmentFile=/home/unitree/as2_platform/config/navigation.env
+RuntimeDirectory=as2-navigation
+RuntimeDirectoryMode=0700
+RuntimeDirectoryPreserve=restart
 ExecStart=/bin/bash /home/unitree/as2_platform/navigation-current/navigation.sh
 Restart=on-failure
 RestartSec=5

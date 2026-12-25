@@ -1,0 +1,20 @@
+[Unit]
+Description=AS2 lifecycle supervisor
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=notify
+WorkingDirectory=/home/unitree/as2_platform
+EnvironmentFile=/home/unitree/as2_platform/config/navigation.env
+RuntimeDirectory=as2-lifecycle
+RuntimeDirectoryMode=0700
+ExecStart=/bin/bash /home/unitree/as2_platform/navigation-current/navigation.sh --supervisor
+Restart=on-failure
+RestartSec=5
+KillMode=control-group
+KillSignal=SIGINT
+TimeoutStopSec=15
+
+[Install]
+WantedBy=default.target

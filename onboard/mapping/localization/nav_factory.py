@@ -39,7 +39,8 @@ class FactoryFrames:
         points = None
         if level is not None:
             offset = [*self.mount[:2, 3], 0.]
-            points = ((level-offset) @ sensor[:3, :3]).astype('<f4')
+            points = np.empty(level.shape, dtype='<f4')
+            np.matmul(level-offset, sensor[:3, :3], out=points)
         return base, base @ sensor, points
 
 
@@ -93,7 +94,11 @@ def serve():
                 raise RuntimeError('Factory pose reader exited')
             local_ns, source_ns, count = HEADER.unpack(packet)
             *values, body_height = POSE.unpack(stream.read(POSE.size))
-            level = np.frombuffer(stream.read(count*12), '<f4').reshape(count, 3) if count else None
+            level = None
+            if count:
+                level = np.empty((count, 3), dtype='<f4')
+                if stream.readinto(level) != level.nbytes:
+                    raise EOFError('Incomplete factory point cloud')
             base, sensor, points = frames.convert(values, body_height, level)
             stamp = Time(nanoseconds=local_ns).to_msg()
             body = message(sensor, 'lidar_odom', 'body', stamp)

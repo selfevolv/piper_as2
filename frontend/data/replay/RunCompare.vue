@@ -1,4 +1,5 @@
 <script setup>
+import Button from '../../shared/ui/Button.vue'
 import {computed,onMounted,ref,shallowReactive,watch} from 'vue'
 import {SvgIcon} from '../../app/workspace.js'
 import {alignmentIssue,sampleAt,sourceLabel,stepTime,readTrace,channel,metrics} from '../library/archive.js'
@@ -53,7 +54,7 @@ onMounted(()=>dialog.value.showModal())
   <dialog ref="dialog" id="runCompare" class="ws-modal" aria-label="运行对比" @close="$emit('close')">
     <div class="ws-heading">
       <h2>运行对比</h2><span>只读 · 各自从录制起点计时</span>
-      <button class="ws-tool" aria-label="关闭运行对比" @click="dialog.close()"><SvgIcon name="close"/></button>
+      <Button variant="ghost" size="icon-sm" class="ws-tool" aria-label="关闭运行对比" @click="dialog.close()"><SvgIcon name="close"/></Button>
     </div>
     <p v-if="runs.length<2" role="status">需要两份含采样数据的录包、仿真记录或任务结果。</p>
     <template v-else>

@@ -1,4 +1,5 @@
 <script setup>
+import Button from '../../shared/ui/Button.vue'
 import NearbyStops from '../../navigation/patrol/NearbyStops.vue'
 import NavigationDiagnostics from '../../simulation/evaluation/NavigationDiagnostics.vue'
 import {computed,inject,ref,shallowRef,watch} from 'vue'
@@ -25,10 +26,12 @@ const used=computed(()=>item.type==='point'&&related.value.some(r=>r.type==='rou
 const stations=computed(()=>{
   if(item.type==='point')return [item]
   return (item.stops||[]).map(s=>{
+    if(s.temporary)return {...s.temporary,name:'临时站点',action:s.action}
     const p=byId.value.get(s.pointId)
     return p?.type==='point'&&sameBinding(item.binding,p.binding)?{...p,action:s.action}:null
   })
 })
+const arrivalOnly=computed(()=>stations.value.length>0&&stations.value.every(s=>s?.action==='arrive'))
 const invalid=computed(()=>stations.value.some(p=>!p))
 const grid=shallowRef(null),result=shallowRef(null),failure=ref(''),mapFailed=ref(false)
 const points=computed(()=>trace.value?result.value?.track||[]:invalid.value?[]:stations.value.map(p=>[p.x,p.y]))
@@ -79,9 +82,9 @@ watch([()=>item.id,()=>map.value?.id],async ([,id],_,onCleanup)=>{
     <aside>
       <div class="ws-heading">
         <h2>{{ kind(item) }}</h2>
-        <button class="ws-tool" aria-label="重命名" @click="emit('action','rename',[item])"><SvgIcon name="edit"/></button>
-        <button class="ws-tool warn" aria-label="移入回收站" :disabled="used" :title="used?'请先从路线移除此点':'移入回收站'"
-                @click="emit('action','trash',[item])"><SvgIcon name="trash"/></button>
+        <Button variant="ghost" size="icon-sm" class="ws-tool" aria-label="重命名" @click="emit('action','rename',[item])"><SvgIcon name="edit"/></Button>
+        <Button variant="ghost" size="icon-sm" class="ws-tool warn" aria-label="移入回收站" :disabled="used" :title="used?'请先从路线移除此点':'移入回收站'"
+                @click="emit('action','trash',[item])"><SvgIcon name="trash"/></Button>
       </div>
       <template v-if="trace">
         <div class="outcome">
@@ -121,10 +124,10 @@ watch([()=>item.id,()=>map.value?.id],async ([,id],_,onCleanup)=>{
       <p v-if="mapFailed||!map" role="status">缺少可用的同版本栅格，仅显示地图坐标。</p>
       <a v-if="link&&!invalid" :href="link" class="dcPrimary" id="openPatrol" title="核对地图版本后加载，需手动启动任务" @click="scene&&Object.assign(bench,{requestedScene:item.binding.id,requestedMapId:item.binding.version})">在{{scene?'仿真导航':'机载巡检'}}中打开</a>
       <template v-if="item.type==='route'&&!invalid">
-        <h3>巡检顺序</h3>
-        <button v-for="(stop,i) in stations" :key="i" class="reference" @click="emit('select',stop.id)">
-          <span :title="stop.name">{{i+1}}　{{stop.name}}</span><small>{{stationActions[stop.action]}}</small><SvgIcon name="next" :size="13"/>
-        </button>
+        <h3>巡检顺序<small v-if="arrivalOnly">全部仅到达</small></h3>
+        <component v-for="(stop,i) in stations" :key="i" :is="stop.id?'button':'div'" class="reference" @click="stop.id&&emit('select',stop.id)">
+          <span :title="stop.id?stop.name:xy(stop)">{{i+1}}　{{stop.name}}</span><small v-if="!arrivalOnly">{{stationActions[stop.action]}}</small><SvgIcon v-if="stop.id" name="next" :size="13"/>
+        </component>
       </template>
       <template v-if="others.length">
         <h3>关联资源</h3>
@@ -143,13 +146,14 @@ watch([()=>item.id,()=>map.value?.id],async ([,id],_,onCleanup)=>{
 .waiting{display:grid;place-items:center;background:#12253b;color:#bdcde2}
 .ws-heading{gap:6px}
 h2{flex:1;font-size:16px}
-h3{margin:18px 0 6px;font-size:14px}
+h3{margin:18px 0 6px;font-size:14px;display:flex;justify-content:space-between;align-items:center}
+h3 small{font-weight:400}
 p,small{color:var(--muted);font-size:12px}
 p{margin:10px 0;overflow-wrap:anywhere}
 .outcome strong{font-size:22px}
 .outcome{display:flex;align-items:center;justify-content:space-between;margin-top:12px;font-size:13px}
 #openPatrol{display:block;padding:7px;text-align:center;margin-top:16px;font-size:13px}
-.reference{display:flex;align-items:center;gap:8px;padding:9px 0;background:white;border:0;border-radius:0;border-bottom:1px solid #edf1f6;color:var(--brand);width:100%}
-.reference:hover{background:#f5f8fc}
+.reference{display:flex;align-items:center;gap:8px;padding:9px 4px;background:transparent;border:0;border-radius:0;border-bottom:1px solid var(--edge);color:var(--ink);width:100%}
+button.reference:hover{background:var(--surface)}
 .reference span{flex:1;text-align:left;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 </style>

@@ -8,14 +8,14 @@ from unittest.mock import patch
 import mujoco as mj
 import numpy as np
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[2]/"ros2_ws/src/as2_localization"))
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]/"simulation/src/as2_localization"))
 ROOT = Path(__file__).resolve().parents[2]
 CACHE = ROOT / ".cache/as2-offline-policy"
-sys.path.insert(0, str(ROOT / "backend"))
+sys.path.insert(0, str(ROOT / "workstation"))
 from simulation.runtime.physics import load_model
 from as2_localization.as2_walk import Walk
 from as2_localization.arena import Arena
-from as2_localization.as2 import CRUISE, LENGTH, PADDING, RADIUS, SIDESTEP, TURN, WIDTH, SWEEP_RADIUS
+from shared.as2 import CRUISE, LENGTH, PADDING, RADIUS, SIDESTEP, TURN, WIDTH, SWEEP_RADIUS
 from as2_localization.envelope import sampled_footprint
 
 

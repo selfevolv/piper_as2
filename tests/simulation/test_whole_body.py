@@ -7,7 +7,7 @@ from unittest.mock import patch
 import mujoco as mj
 import numpy as np
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "backend"))
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "workstation"))
 from simulation.runtime.mobile import Mobile
 from simulation.scenes.piper_model import CACHE
 from simulation.runtime.whole_body import dexterity, ACCEL, PERIOD

@@ -1,4 +1,5 @@
 <script setup>
+import Button from '../../shared/ui/Button.vue'
 import {computed,ref,shallowRef,reactive,watch,onMounted,onBeforeUnmount} from 'vue'
 import {useResizeObserver} from '@vueuse/core'
 import {world} from '../../shared/renderers/world.js'
@@ -133,8 +134,8 @@ onBeforeUnmount(()=>{
 <template>
 <div class="reviewTools">
   <div class="ws-switch" role="group" aria-label="回放视图">
-    <button :aria-pressed="flat" @click="flat=true">二维地图</button>
-    <button :aria-pressed="!flat" :disabled="failed" @click="flat=false">三维场景</button>
+    <Button variant="ghost" size="sm" :aria-pressed="flat" @click="flat=true">二维地图</Button>
+    <Button variant="ghost" size="sm" :aria-pressed="!flat" :disabled="failed" @click="flat=false">三维场景</Button>
   </div>
   <select v-model="ui.lens" :hidden="flat" aria-label="视角">
     <option value="follow">跟随</option><option value="free">自由视角</option><option value="top">俯视</option>
@@ -143,10 +144,10 @@ onBeforeUnmount(()=>{
 </div>
 <div id="view" ref="viewport"><div id="world" ref="host" :hidden="flat"></div><canvas ref="canvas" id="simMap" :hidden="!flat"></canvas></div>
 <aside><h2>仿真状态</h2>
-  <p v-if="readError" role="alert">{{ readError }} <button @click="update(position)">重试</button></p>
+  <p v-if="readError" role="alert">{{ readError }} <Button variant="outline" size="sm" @click="update(position)">重试</Button></p>
   <p v-else-if="!frame" role="status">正在读取仿真记录…</p>
   <p v-if="error||ui.sceneNotice" role="status">{{ error||ui.sceneNotice }}
-    <button v-if="ui.sceneError&&!failed" @click="scene.retry()">重试</button>
+    <Button variant="outline" size="sm" v-if="ui.sceneError&&!failed" @click="scene.retry()">重试</Button>
   </p>
   <dl><template v-for="(value,label) in details" :key="label"><dt>{{ label }}</dt><dd>{{ value??'—' }}</dd></template></dl>
   <ResourceFacts :item="item" :items="items" links-only @select="$emit('select',$event)"/>

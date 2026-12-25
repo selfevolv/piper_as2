@@ -12,11 +12,11 @@ git -C .cache/fast-lio-as2 checkout --detach 2783882405484c0c852eaffc3b07b26d1ff
 git -C .cache/fast-lio-as2 submodule update --init include/ikd-Tree
 ```
 
-已有 GCC 13、binutils、PCL 1.14、Eigen、Boost 和 FLANN 开发包时运行 `bash ros2_ws/build/build-fastlio.sh`。仅有 binutils 的精简环境可在临时目录解包编译依赖。下面的命令需要访问 Ubuntu 软件源，不安装系统包。
+已有 GCC 13、binutils、PCL 1.14、Eigen、Boost 和 FLANN 开发包时运行 `bash simulation/build/build-fastlio.sh`。仅有 binutils 的精简环境可在临时目录解包编译依赖。下面的命令需要访问 Ubuntu 软件源，不安装系统包。
 
 ```bash
 set -e
-ws="$PWD/ros2_ws/build"
+ws="$PWD/simulation/build"
 cache="$(mktemp -d)"
 (
   cd "$cache"
@@ -56,3 +56,37 @@ cache="$(mktemp -d)"
 在独立域 77 验证过大帧可靠传输和运动方向。使用 `config/jt128.yaml`、`common.imu_gyr_unit:=rad`、`mapping.extrinsic_est_en:=false`。构造三个相互垂直的平面，每面 128 × 128 点，间距 5 cm，各固定轴坐标为 3.5 m。每帧 49,152 点，共 1,277,952 字节。点时间均匀覆盖 0.1 秒，IMU 每 5 ms 提供重力 9.81 m/s² 和零角速度。前 10 帧静止，随后 14 帧点云沿 x 负方向逐帧平移 2 cm。
 
 前三帧完成首扫、IMU 初始化和建树。实测其余 21 帧均收到时间戳相同的 `/Odometry` 与 `/cloud_registered_body`，末帧 x 为 0.27486 m，设定值为 0.28 m。该检查只验证接口、初始化和方向，瞬时起步和帧内静态点云不用于评价真实运动精度。
+
+## FAST-LIVO2 离线前端
+
+[实验入口](../../simulation/fastlivo2/)用官方 FAST-LIVO2 复算已关闭的 AS2 录包。它单独构建在 ROS 1 Noetic 下，不改 ROS 2 实时前端、机载服务或当前地图。需要同名录包目录（单个 db3）和相邻的 `.camera.sqlite`，以及[机载相机标定](onboard.md)要求的配置和 OpenVINS 最终结果或固定偏移。只录标定图像时先补齐 `.camera.json`。
+
+在仓库根目录准备全新工作区。转换环境使用 Python 3.11+、NumPy、OpenCV 和 `rosbags==0.11.11`。中间 bag 包含未压缩的去畸变 BGR 图像，720p 15 Hz 每分钟仅图像约 2.5 GB。录包原件只读。
+
+```bash
+bash simulation/fastlivo2/prepare.sh /tmp/as2-livo
+python simulation/fastlivo2/convert.py /data/recordings/record-001 /tmp/as2-livo/input
+```
+
+将该工作区挂载到仅启用回环网络的 Ubuntu 20.04 Noetic 开发环境（catkin、rosbag、PCL、pcl_ros、cv_bridge、image_transport、eigen_conversions、tf、OpenCV）。构建和运行使用相同的挂载路径，从工作区根目录执行。重复运行使用新的输入目录。
+
+```bash
+bash build.sh
+bash run.sh input
+```
+
+构建固定上游源码版本，沿用官方 avia.yaml 的估计参数。AS2 使用 Pandar128 处理器，适配 float32 强度、秒级绝对点时间、128 线和现有近盲区。雷达与 IMU 同系，传给前端的是 `body_from_optical` 的逆变换。图像时间为 PTS 加录包偏移，已去畸变，前端不重复校时。按上游同步器在图像时刻切分扫描，输出视觉更新后的位姿和同一时刻的完整去畸变点云。初始化和末尾未获传感器覆盖的图像可能没有输出。
+
+回到仓库根目录读取结果。仅正常退出才有 `result/complete`。`poses.txt` 每行依次为整数纳秒、xyz 米、四元数 xyzw 和点数。`body.f32` 按行顺序连续存放小端 float32 的 body 系 XYZ 米。
+
+```bash
+python simulation/fastlivo2/survey.py /tmp/as2-livo/input
+```
+
+可选的 `--map` 复用 RegisteredSurvey 和纯激光 RTAB-Map 后端，视觉只在前端融合。需使用已有离线 RTAB-Map worker、静态点云环境和实测的 `$AS2_HOME/config/navigation-frames.json`。输出目录必须尚不存在。为兼容工作台保留 `fastlio.pcd` 文件名，前端来源见 `poses.json`。
+
+```bash
+export AS2_STATIC_SCRIPT="$PWD/scripts/mapping/static_cloud.py"
+export AS2_STATIC_PACKAGES="$HOME/.local/share/as2-static/pkgs"
+python simulation/fastlivo2/survey.py /tmp/as2-livo/input --map /tmp/as2-livo-map
+```

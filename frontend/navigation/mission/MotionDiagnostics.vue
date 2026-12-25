@@ -1,8 +1,12 @@
 <script setup>
 import {computed,ref,watch,onMounted,onBeforeUnmount} from 'vue'
+import {Activity,History} from '@lucide/vue'
+import Button from '../../shared/ui/Button.vue'
 
-const props=defineProps({state:{type:Object,required:true}})
+const props=defineProps({state:{type:Object,required:true},compact:Boolean,showBody:{type:Boolean,default:true}})
+const emit=defineEmits(['inspect'])
 const history=ref(false)
+
 const elapsed=ref(0)
 let received=performance.now(), timer
 watch(()=>props.state,(state,old)=>{
@@ -23,9 +27,10 @@ const channels=computed(()=>[
   ['body','机身实测','rt/sportmodestate']
 ])
 const actions={none:'无干预',stop:'停车',slowdown:'减速',approach:'接近保护',limit:'限速',unknown:'未知'}
-const phases={stopped:'已停止',paused:'已暂停',failed:'未完成',arrived:'已到达'}
+const phases={stopped:'任务终止',paused:'任务暂停',interrupted:'任务中断',failed:'未完成',arrived:'已到达'}
 const motion=computed(()=>history.value?props.state.lastMotion:props.state.motion)
 const offline=computed(()=>!history.value&&!props.state.connected)
+const details=computed(()=>Boolean(!props.compact&&!offline.value&&(motion.value||props.state.bodyVelocity)))
 const running=computed(()=>history.value||props.state.phase==='running')
 // Only a display freshness indicator. The body stream has its own receive time.
 const seconds=value=>Number.isFinite(value)&&value>=0?value:Infinity
@@ -43,6 +48,8 @@ const rows=computed(()=>channels.value.filter(([key])=>key!=='body'||!history.va
   const counts=sample&&!body?`${sample.nonzero}/${sample.count}`:'—'
   return {key,label,topic,v,status,counts,delay,nonzero:!status&&v.some(x=>Number.isFinite(x)&&x!==0)}
 }))
+const body=computed(()=>rows.value.find(row=>row.key==='body'))
+const speed=computed(()=>body.value&&!body.value.status?body.value.v:null)
 const drive=computed(()=>{
   const sample=motion.value?.drive
   if(offline.value)return '断连'
@@ -79,29 +86,32 @@ const summary=computed(()=>{
   if(!published.nonzero)return '底盘请求当前为零'
   if(!body)return '已记录非零底盘请求'
   if(body.status)return '机身实测信号'+body.status
-  return '底盘请求已发布'
+  return details.value?'底盘请求已发布':''
 })
 </script>
 
 <template>
-  <section class="diagnostics" aria-label="速度诊断">
-    <header><strong>速度诊断</strong>
-      <button v-if="state.lastMotion" type="button" @click="history=!history">{{history?'返回实时':'上次快照'}}</button>
+  <section v-if="!compact||showBody||summary" class="diagnostics" :aria-label="compact?'实时速度':'速度诊断'">
+    <header v-if="!compact||showBody"><strong><Activity :size="18"/>{{history?'速度快照':showBody?'机身速度':'运动链路'}}</strong>
+      <Button v-if="!compact&&state.lastMotion" variant="ghost" :size="history?'sm':'icon-sm'" :title="history?'返回实时':'上次快照'" :aria-label="history?'返回实时':'上次快照'" @click="history=!history"><History/>{{history?'返回实时':''}}</Button>
     </header>
     <p v-if="history">冻结快照 · {{phases[motion.phase]||motion.phase}} · {{new Date(motion.completedAt).toLocaleString()}}</p>
-    <p v-if="summary" class="summary">{{summary}}</p>
-    <template v-if="!offline&&(motion||state.bodyVelocity)">
+    <div v-else-if="showBody" class="metrics">
+      <div><div><b>{{speed?velocity(Math.hypot(speed[0],speed[1])):'—'}}</b> m/s</div><span>移动速度</span></div>
+      <div><div><b>{{velocity(speed?.[2])}}</b> rad/s</div><span>转向速度</span></div>
+    </div>
+    <p v-if="body?.status&&!offline&&!summary.includes('机身实测')" class="muted">机身实测信号{{body.status}}</p>
+    <p v-if="summary" role="status">{{summary}} <Button v-if="compact" size="xs" variant="ghost" @click="emit('inspect')">查看诊断</Button></p>
+    <div class="breakdown" v-if="details">
       <table aria-label="各层速度">
-        <thead><tr><th>来源</th><th>前向</th><th>侧向</th><th>转向</th><th>距采样</th><th>非零/总</th></tr></thead>
+        <thead><tr><th>来源</th><th>前向</th><th>侧向</th><th>转向</th></tr></thead>
         <tbody>
           <tr v-for="row in rows" :key="row.key" :title="row.topic">
             <th scope="row">{{row.label}}</th>
-            <td v-if="row.status" colspan="4" class="muted">{{row.status}}</td>
+            <td v-if="row.status" colspan="3" class="muted">{{row.status}}</td>
             <template v-else>
               <td v-for="i in 3" :key="i">{{velocity(row.v[i-1])}}</td>
-              <td>{{row.delay.toFixed(1)}}s</td>
             </template>
-            <td class="counts">{{row.counts}}</td>
           </tr>
         </tbody>
       </table>
@@ -112,23 +122,38 @@ const summary=computed(()=>{
       </div>
       <details>
         <summary>采样说明</summary>
+        <table aria-label="采样统计">
+          <thead><tr><th>来源</th><th>距采样</th><th>非零/总</th></tr></thead>
+          <tbody>
+            <tr v-for="row in rows" :key="row.key">
+              <th scope="row">{{row.label}}</th>
+              <td>{{Number.isFinite(row.delay)?duration(row.delay):'—'}}</td>
+              <td>{{row.counts}}</td>
+            </tr>
+          </tbody>
+        </table>
         <p>各层独立采样，超过 2 秒标记过期。实际运动以机身实测为准。</p>
         <p v-for="row in rows" :key="row.key">{{row.label}} · {{row.topic}}</p>
         <p>开始或继续巡检时重新计数。<span v-if="legacy">防碰撞仅在状态变化时上报。</span></p>
       </details>
-    </template>
+    </div>
   </section>
 </template>
 
 <style scoped>
-.diagnostics{padding-top:12px;font-size:12px;color:var(--muted);font-variant-numeric:tabular-nums}
-header{background:transparent;border:0;padding:0;display:flex;align-items:center;justify-content:space-between;font-size:14px;color:var(--ink)}
-header strong{font-size:inherit}
-header button{font-size:12px;padding:4px 8px}
+.navigationPanel .diagnostics{border-top:1px solid var(--edge);padding-top:14px}
+.diagnostics{background:transparent;border:0;font-size:14px;color:var(--muted);font-variant-numeric:tabular-nums}
+.navigationPanel>.diagnostics{margin-top:auto}
+header{background:transparent;border:0;padding:0;display:flex;align-items:center;gap:8px;font-size:16px;color:var(--ink)}
+header strong{display:flex;align-items:center;gap:8px;font-size:inherit;margin-right:auto}
+.metrics{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:12px 0 4px}
+.metrics>div{border-radius:10px;background:var(--field);padding:12px 14px}
+.metrics b{font-size:24px;letter-spacing:-.03em;font-weight:600;margin-right:3px}
+.metrics span{display:block;margin-top:3px}
 p{margin:7px 0;line-height:1.5}
-.summary{color:var(--nav-accent);background:var(--tint);padding:6px 8px;border-radius:6px}
-table{width:100%;border-collapse:collapse;white-space:nowrap;letter-spacing:-.02em;font-size:11px}
-.counts{white-space:normal;max-width:55px}
+
+.breakdown{overflow-x:auto;padding-top:6px}
+table{width:100%;border-collapse:collapse;white-space:nowrap;font-size:14px}
 thead{position:static}
 table :is(th,td){font-weight:400;text-align:right;padding:5px 0;border:0;border-bottom:1px solid var(--edge);background:transparent}
 th{color:var(--muted)}

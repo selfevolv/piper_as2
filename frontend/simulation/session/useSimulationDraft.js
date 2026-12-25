@@ -1,7 +1,7 @@
-import {waypoint} from '../../navigation/patrol/patrol.js'
+import {waypoint,reconcilePoint} from '../../navigation/patrol/patrol.js'
 import {computed,shallowReactive} from 'vue'
 
-const degrees=a=>Math.atan2(Math.sin(a),Math.cos(a))*180/Math.PI
+const degrees=a=>Math.abs(a)<=Math.PI?a*180/Math.PI:Math.atan2(Math.sin(a),Math.cos(a))*180/Math.PI
 export const deg=a=>Math.round(degrees(a))
 const defaults=({selected,preset})=>({selected,preset,patrol:false,stops:[],loops:1,route:null})
 
@@ -16,9 +16,10 @@ const same=(a,b)=>b&&a.every((v,i)=>v===b[i]||v!=null&&b[i]!=null&&Math.abs(v-b[
 function pose([x,y,a]){
   return {x,y,yaw:a===null?null:degrees(a)}
 }
-export function fromPlace({x,y,yaw,pointId}){
+export function fromPlace({x,y,yaw,pointId,action}){
   const target=waypoint([x,y,yaw])
   if(pointId)target.pointId=pointId
+  if(action)target.action=action
   return target
 }
 
@@ -28,9 +29,20 @@ export function useSimulationDraft(initial,saved){
   const total=computed(()=>edit.patrol?edit.stops.length*edit.loops:1)
   const places=computed(()=>targets.value.map(target=>{
     const [x,y,a]=target
-    return {x,y,yaw:a===null?null:deg(a),action:'dwell',pointId:target.pointId}
+    return {x,y,yaw:a===null?null:degrees(a),action:target.action??'dwell',pointId:target.pointId}
   }))
 
+  function syncDrafts(previous,current){
+    function sync(target){
+      if(!target?.pointId)return target
+      const p={...pose(target),pointId:target.pointId,action:target.action}
+      const next=reconcilePoint(p,previous,current)
+      return next===p?target:fromPlace(next)
+    }
+    edit.selected=sync(edit.selected)
+    const stops=edit.stops.map(sync)
+    if(stops.some((stop,i)=>stop!==edit.stops[i]))edit.stops=stops
+  }
   function reset(scene){
     const custom=!!edit.stops.length||edit.preset==='custom'
     Object.assign(edit,defaults(scene))
@@ -41,10 +53,11 @@ export function useSimulationDraft(initial,saved){
     edit.preset='custom'
   }
   function restoreTask(s){
+    edit.route=null
     edit.patrol=!!s.waypoints?.length
     edit.loops=s.loops||1
-    if(edit.patrol)edit.stops=s.waypoints.map((p,i)=>requested(p,s.auto_yaw?.[i]))
-    else if(s.goal)select(singleGoal(s))
+    if(edit.patrol)edit.stops=s.waypoints.map((p,i)=>requested(p,s.auto_yaw?.[i]).slice())
+    else if(s.goal)select(singleGoal(s).slice())
   }
   function matchesTask(s){
     if(s.scanPlanner&&s.goal)return true
@@ -55,5 +68,5 @@ export function useSimulationDraft(initial,saved){
   function planTarget(){
     return edit.patrol?{waypoints:edit.stops.map(pose),loops:edit.loops}:pose(edit.selected)
   }
-  return {edit,targets,total,places,reset,select,restoreTask,matchesTask,planTarget}
+  return {edit,targets,total,places,syncDrafts,reset,select,restoreTask,matchesTask,planTarget}
 }

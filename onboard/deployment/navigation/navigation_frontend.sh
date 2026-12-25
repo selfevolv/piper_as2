@@ -22,6 +22,9 @@ if [[ $mode == vendor || $mode == joints || $mode == deskew || $mode == maps ]];
     fi
     if [[ $mode == joints ]]; then
         source "$HOME/as2_platform/hg-668d1ec5/install/local_setup.bash"
+        if [[ ${AS2_NAV_ODOMETRY:-} == robot_pose && -f "$release_dir/joint_reader" ]]; then
+            exec "$release_dir/joint_reader" "$2"
+        fi
         if [[ $2 == --check ]]; then
             exec /usr/bin/python3 -B -c 'from unitree_hg.msg import LowState; from rclpy.type_support import check_for_type_support; check_for_type_support(LowState)'
         fi

@@ -2,7 +2,7 @@ import {computed, ref, useTemplateRef, watchEffect} from 'vue'
 import {useEventListener, useDocumentVisibility} from '@vueuse/core'
 import {useRtc} from './rtc'
 
-export function useVideo(connected) {
+export function useVideo(connected, localStream) {
   const rtc = useRtc()
   const video = useTemplateRef('video')
   const visible = ref(false)
@@ -13,9 +13,9 @@ export function useVideo(connected) {
     ({online:'实时', offline:'等待画面', stale:'画面停滞'})[state.value] || '连接中')
   useEventListener(window, 'pagehide', () => { leaving.value = true })
   useEventListener(window, 'pageshow', () => { leaving.value = false })
-  const active = computed(() => connected.value && rtc.connected && !leaving.value && visibility.value !== 'hidden')
+  const active = computed(() => connected.value && (localStream?.value || rtc.connected) && !leaving.value && visibility.value !== 'hidden')
   watchEffect(cleanup => {
-    if (!active.value) return
+    if (!active.value || localStream?.value) return
     rtc.video(true)
     cleanup(() => rtc.video(false))
   })
@@ -25,9 +25,10 @@ export function useVideo(connected) {
     // A promoted tab switches streams without disconnecting from the robot.
     visible.value = false
     state.value = active.value ? 'offline' : ''
-    if (!active.value || !rtc.videoStream) return
+    const source = localStream?.value || rtc.videoStream
+    if (!active.value || !source) return
     let timer, callback
-    const stream = frame.srcObject = rtc.videoStream
+    const stream = frame.srcObject = source
     function received() {
       if (frame.srcObject !== stream) return
       visible.value = true
@@ -49,5 +50,5 @@ export function useVideo(connected) {
       frame.onloadeddata = frame.ontimeupdate = frame.srcObject = null
     })
   })
-  return {visible, state, status}
+  return {video, visible, state, status}
 }
