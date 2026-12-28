@@ -24,6 +24,16 @@ def segments(rows):
     return max(groups, key=len, default=[])
 
 
+def scan_end(header, times):
+    # JT128 may keep device uptime in the points after the header is retimed.
+    # The header anchors the first return in the trajectory clock.
+    duration = float(times.flat[-1]) - float(times.flat[0])
+    if not np.isfinite(duration) or duration < 0:
+        raise ValueError("点云帧内时间异常")
+    sec, ns = header
+    return sec + ns / 1e9 + duration
+
+
 def bag_scans(name):
     # Stream the chosen segment. Unlike browser playback this does not cache the bag in RAM.
     if not isinstance(name, str) or not re.fullmatch(BAG, name):
@@ -58,7 +68,7 @@ def bag_scans(name):
             for _, _, raw in scans:
                 cloud = decode(ROBOT[CLOUD], raw)
                 # FAST-LIO stamps odometry at the final JT128 return, not the scan header.
-                stamp = float(timestamps(cloud).flat[-1])
+                stamp = scan_end(header_time(raw), timestamps(cloud))
                 yield stamp, cloud_values(cloud, 120000), gravity, len(rows)
     except ReaderError as exc:
         raise ValueError("无法读取 ROS 2 录包") from exc
