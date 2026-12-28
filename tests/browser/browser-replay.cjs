@@ -153,7 +153,16 @@ offlineBrowser({
     assert.equal(await p.locator('#resourceDetail [aria-label="重命名"]').count(),0)
     await p.click('#detailActions .dcPrimary')
     await p.locator('#localReview [download]').waitFor()
-    assert.ok(await p.getByRole('button',{name:'二维栅格',exact:true}).isDisabled())
+    // A standalone PCD can offer a local projection but never a navigation grid.
+    const gridTab=p.getByRole('button',{name:'二维栅格',exact:true})
+    const plan=p.getByRole('button',{name:'离线平面图',exact:true})
+    await p.locator('#localReview .planInfo,#localReview [role=alert]').first().waitFor()
+    if(await plan.count()){
+      await plan.click()
+      await p.getByRole('button',{name:'仅看地面',exact:true}).click()
+      await p.getByRole('button',{name:'显示结构',exact:true}).click()
+      await p.getByRole('button',{name:'三维点云',exact:true}).click()
+    }else assert.ok(await gridTab.isDisabled())
     assert.equal(await p.getAttribute('#localReview .ws-switch button:last-child','aria-pressed'),'true')
     await p.click('#showLibrary')
     await p.locator('#resourceTypes').waitFor()

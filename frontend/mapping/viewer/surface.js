@@ -50,13 +50,13 @@ export function drawTrack(ctx,points,project,color){
   ctx.arc(...last,4,0,Math.PI*2);ctx.fill();ctx.stroke()
 }
 
-export function gridTile({width,height,pixels},occupied,unknown,free=0xffffffff){
+export function gridTile({width,height,pixels,offline},occupied,unknown,free=0xffffffff,object=unknown){
   const tile=document.createElement('canvas'),ctx=tile.getContext('2d')
   tile.width=width;tile.height=height
   const image=ctx.createImageData(width,height),out=new Uint32Array(image.data.buffer)
   for(let y=0;y<height;y++)for(let x=0;x<width;x++){
     const v=pixels[(height-1-y)*width+x]
-    out[y*width+x]=v===0?occupied:v===254?free:unknown
+    out[y*width+x]=v===0?occupied:v===254?free:v===64?object:offline&&v===192?0xffbdb342:offline&&v===96?0xff468bef:unknown
   }
   ctx.putImageData(image,0,0)
   return tile
@@ -64,6 +64,7 @@ export function gridTile({width,height,pixels},occupied,unknown,free=0xffffffff)
 
 // Canvas ImageData packed as little-endian RGBA. Transparent margins for cards.
 export function mapTile(grid,dark,transparent=false){
+  if(grid.offline)return gridTile(grid,0xff493122,0xffd9d3cb,0xfffaffff,0xffad9370)
   return dark?gridTile(grid,0xffe5d0b9,transparent?0:0xff372313,0xff4f3921)
     :gridTile(grid,0xff684326,transparent?0:0xffede6dd)
 }

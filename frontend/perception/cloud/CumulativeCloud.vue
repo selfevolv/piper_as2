@@ -121,7 +121,7 @@ defineExpose({projection,zoom:factor=>scene?.zoom(factor),reset,get inside(){ret
   <slot/>
   <div v-if="frame" class="cloudViews" :class="{viewTools:capture}">
     <Button variant="ghost" size="sm" :aria-pressed="tools.enhanced" title="点云表面混合与 EDL 深度增强" @click="tools.enhanced=!tools.enhanced;scene.enhance(tools.enhanced)">增强</Button>
-    <Button variant="ghost" size="sm" v-if="!tools.flat&&(frame.mapFrame||frame.cameraInit||frame.step)" :title="view.inside?'返回地图全景':frame.mapFrame?'跟随机器狗，拖动环视，滚轮缩放':'从空旷处观察，拖动环视，滚轮缩放'" @click="changeView(!view.inside)">{{ view.inside?'外部视角':'内部视角' }}</Button>
+    <Button variant="ghost" size="sm" v-if="!tools.flat&&(frame.mapFrame||frame.cameraInit||frame.levelled||frame.step)" :title="view.inside?'返回地图全景':frame.mapFrame?'跟随机器狗，拖动环视，滚轮缩放':'从空旷处观察，拖动环视，滚轮缩放'" @click="changeView(!view.inside)">{{ view.inside?'外部视角':'内部视角' }}</Button>
     <Button variant="ghost" size="sm" v-if="!externalReset" :title="view.inside&&frame.mapFrame?'恢复机器狗正前方视角':'恢复默认取景和自动去顶'" @click="reset" aria-label="重置视角"><SvgIcon v-if="capture" name="reset"/><template v-else>重置视角</template></Button>
   </div>
   <span v-if="frame?.mapFrame&&!robotView&&(view.inside||view.blocked)" class="cloudNotice" role="status">{{view.inside?'定位中断，视角停留在上次位置':'等待机器狗定位和雷达位置'}}</span>

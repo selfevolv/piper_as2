@@ -322,11 +322,11 @@ export function lidar(host,{cumulative=false,capture,project}={}){
     get cutZ(){return cutZ()},
     get autoCut(){return layout?.cut??null},
     cut(z){cutMode=z;map.cut(cutZ());frame()},
-    paint({xyz,step=0,cameraInit}){
+    paint({xyz,step=0,cameraInit,levelled}){
       layout=previewLayout(xyz,step,cameraInit)
       map.paint(layout.xyz,step,xyz.rgb,layout)
       bounds.setFromArray(layout.xyz).expandByScalar(step/2)
-      grid.position.z=layout.lo[2]-.02
+      grid.position.z=levelled?-.02:layout.lo[2]-.02
       if(typeof cutMode==='number'&&(cutMode<=bounds.min.z||cutMode>=bounds.max.z))cutMode='auto'
       map.cut(cutZ())
       if(inside&&robotHeading===null&&eyeBlocked(layout,focus.toArray())){
