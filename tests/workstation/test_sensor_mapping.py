@@ -14,10 +14,10 @@ from tests.fixtures.as2_fixture import require_dds
 
 require_dds()
 import numpy as np
-from mapping.registration.builder import segments, bag_scans
+from mapping.registration.builder import segments, bag_scans, scan_end
 from mapping.jobs.map_jobs import Maps
 from mapping.registration.local_map import encode_cloud, verified_geometry
-from data.capture.record import DATA
+from data.library.bags import DATA, valid_dataset
 
 BAG = "as2-20261201T161000-123456Z"
 UP = [0, 0, 9.81]
@@ -37,6 +37,14 @@ class MapTest(unittest.TestCase):
         self.folder = Path(self.temp.name)/"maps"
         self.service = Maps(None, self.folder)
         self.addCleanup(self.service.close)
+
+    def test_scan_end_uses_header_clock(self):
+        times = np.array([5428.30001096, 5428.400017411112])
+        end = scan_end((1759140620, 810518152), times)
+        self.assertAlmostEqual(end, 1759140620.910496234, delta=.00005)
+        self.assertAlmostEqual(scan_end((5428, 300010960), times), times[-1])
+        with self.assertRaises(ValueError):
+            scan_end((5428, 300010960), times[::-1])
 
     def test_reject_invalid_data(self):
         self.assertEqual(segments(list(enumerate([0, .2, 1.7, 1.9, 2.1, 1.2]))),
@@ -149,7 +157,8 @@ class MapTest(unittest.TestCase):
             self.service.action(dict(op="save", id=info["id"], name="bad"))
 
     def test_local_recording_if_available(self):
-        candidates = sorted(DATA.glob("as2-*/metadata.yaml"), reverse=True)
+        candidates = sorted((p for p in DATA.glob("*/metadata.yaml")
+                             if valid_dataset(p.parent.name)), reverse=True)
         for path in candidates:
             try:
                 scans = bag_scans(path.parent.name)

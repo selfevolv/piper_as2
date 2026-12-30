@@ -7,16 +7,17 @@ import {SvgIcon} from '../../app/workspace.js'
 import {mapCloud,positions} from '../../perception/cloud/pcd.js'
 import {darkView} from '../../shared/renderers/viewTheme.js'
 import CumulativeCloud from '../../perception/cloud/CumulativeCloud.vue'
+import {offlinePlan} from '../../mapping/viewer/offlinePlan.js'
 import {surface,gridTrack} from '../../mapping/viewer/surface.js'
 import {glyph} from './library.js'
 import {channel,readTrace} from './archive.js'
 import RunChart from '../replay/RunChart.vue'
 
-const props=defineProps({item:Object,interactive:Boolean,dimension:Number,thumbnail:Boolean,track:Boolean,measure:Boolean,base:String})
-const emit=defineEmits(['grid','error'])
+const props=defineProps({item:Object,interactive:Boolean,original:Boolean,overlay:Object,floorOnly:Boolean,dimension:Number,thumbnail:Boolean,track:Boolean,measure:Boolean,base:String})
+const emit=defineEmits(['grid','error','plan'])
 const host=ref(),canvas=ref(),label=ref(''),failed=ref(false)
 const visible=useElementVisibility(host)
-const spatial=shallowRef(null),viewer=ref()
+const spatial=shallowRef(null),viewer=ref(),levelled=shallowRef()
 const row=props.item
 const planar=row.type==='sim'&&row.mode==='grid'
 const run=shallowRef()
@@ -34,7 +35,7 @@ watch([visible,()=>props.dimension,attempts],async([active,dimension],_,cleanup)
   const controller=new AbortController()
   const signal=controller.signal
   cleanup(()=>controller.abort())
-  light.value=planar||row.type==='map'&&row.hasGrid!==false&&dimension!==3
+  light.value=planar||row.type==='map'&&(row.hasGrid!==false||grid?.offline)&&dimension!==3
   failed.value=false
   loading.value=true
   try{
@@ -78,6 +79,16 @@ watch([visible,()=>props.dimension,attempts],async([active,dimension],_,cleanup)
       if(!signal.aborted){
         if(props.dimension&&row.type==='map'&&row.mode!=='slam'){
           spatial.value={xyz:points,cameraInit:!row.staticPoints&&row.mode==='pcd'&&/^pcd-[0-9a-f]{64}$/.test(row.id)}
+          if(spatial.value.cameraInit&&row.hasGrid===false){
+            const plan=offlinePlan(points)
+            if(plan){
+              levelled.value={xyz:plan.xyz,cameraInit:false,levelled:true}
+              grid=plan.grid
+              view.grid(grid)
+              emit('plan',{tilt:plan.tilt,yaw:plan.yaw})
+              emit('grid',grid)
+            }else emit('error','地面支撑不足，已保留原始视角')
+          }
         }else view.cloud(points)
         cloudReady=true
       }
@@ -87,6 +98,10 @@ watch([visible,()=>props.dimension,attempts],async([active,dimension],_,cleanup)
   }finally{
     if(!signal.aborted)loading.value=false
   }
+})
+watch([()=>props.floorOnly,()=>props.overlay],([on,overlay])=>{
+  const g=overlay||grid
+  if(g?.offline)view.grid({...g,pixels:on?g.ground:g.pixels})
 })
 watch(darkView,dark=>view?.theme(dark))
 watch(()=>props.track,on=>view?.track(on))
@@ -102,7 +117,7 @@ defineExpose({reset:()=>viewer.value?viewer.value.reset():view?.reset(),retry})
 <template>
 <div ref="host" :class="{light}">
   <canvas v-if="!planar" ref="canvas" :hidden="failed||!!spatial&&dimension===3"></canvas>
-  <CumulativeCloud v-if="spatial&&dimension===3" ref="viewer" :frame="spatial"
+  <CumulativeCloud v-if="spatial&&dimension===3" ref="viewer" :key="original" :frame="levelled&&!original?levelled:spatial"
     :track="track?gridTrack(grid,3):undefined" external-reset/>
   <RunChart v-if="run" :channels="[channel(run,'pose','#2260ce')]" :ms="run.duration" :duration="run.duration"/>
   <output v-if="interactive&&!failed&&!loading">{{ label }}</output>
