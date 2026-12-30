@@ -21,10 +21,11 @@ def near(a, b):
 class Memory:
     """One writer per map revision. No database or pipe I/O on the control thread."""
 
-    def __init__(self, folder, worker=WORKER, mapping=None, camera=None, *, replay_transform=None):
+    def __init__(self, folder, worker=WORKER, mapping=None, camera=None, *, replay_transform=None, native_grid=False):
         if mapping is None and replay_transform is None:
             raise ValueError("Replay requires a planar pose transform")
         self.replay_transform = replay_transform
+        self.native_grid = native_grid
         self.camera = camera
         self.mapping = mapping
         self.folder = folder
@@ -41,6 +42,16 @@ class Memory:
         if self.done.is_set() or (self.mapping is None and self.last is not None
                                  and near(pose, self.last)):
             return
+        # Native segmentation consumes the completed recording offline. Apply
+        # backpressure instead of dropping keyframes while LocalGridMaker runs.
+        if self.native_grid:
+            while not self.done.is_set():
+                try:
+                    self.pending.put((ns, odom, pose, level, tilt), timeout=.1)
+                    return True
+                except queue.Full:
+                    continue
+            return
         try:
             self.pending.put_nowait((ns, odom, pose, level, tilt))
             self.last = pose
@@ -50,7 +61,7 @@ class Memory:
 
     def close(self):
         self.done.set()
-        self.thread.join(timeout=30)
+        self.thread.join(timeout=None if self.native_grid else 30)
         if self.thread.is_alive():
             self.error = "RTAB-Map flush still pending"
 
@@ -96,8 +107,11 @@ class Memory:
                         args.extend([root, str(self.mapping)])
                     if self.camera:
                         args.append("--visual")
+                    env = dict(os.environ, LD_LIBRARY_PATH="", OMP_NUM_THREADS="1")
+                    if self.native_grid:
+                        env["AS2_RTAB_NATIVE_GRID"] = "1"
                     child = subprocess.Popen(args, stdin=subprocess.PIPE,
-                        stdout=log, stderr=log, env=dict(os.environ, LD_LIBRARY_PATH="", OMP_NUM_THREADS="1"))
+                        stdout=log, stderr=log, env=env)
                     if self.mapping is None:
                         planar = self.replay_transform
                         anchor = planar(*pose) @ np.linalg.inv(planar(*odom))

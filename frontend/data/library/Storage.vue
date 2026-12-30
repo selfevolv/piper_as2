@@ -4,8 +4,8 @@ import {HardDrive} from '@lucide/vue'
 import Input from '../../shared/ui/Input.vue'
 import Button from '../../shared/ui/Button.vue'
 import {computed, defineAsyncComponent, h, ref, watch} from 'vue'
-import OrinOffline from '../../communication/OrinOffline.vue'
-import {useDevice} from '../../communication/device.js'
+import OrinOffline from '../../communication/orin/OrinOffline.vue'
+import {useDevice} from '../../communication/device/device.js'
 import {sensorRequest} from '../../app/workspace.js'
 const ResourcePreview=defineAsyncComponent(()=>import('./ResourcePreview.vue'))
 

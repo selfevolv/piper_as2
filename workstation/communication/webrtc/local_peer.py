@@ -6,11 +6,12 @@ from aiortc import rtcicetransport, RTCPeerConnection, RTCBundlePolicy, RTCConfi
 from unitree_webrtc_connect import webrtc_driver
 from unitree_webrtc_sdk.core import runtime
 
-from communication.webrtc.lan import local_address, prefer_address
+from communication.webrtc.lan import local_address, prefer_address, signaling_interface
+from runtime.config.as2_config import lan_source, local_device
 
 
 def connect_local(conn, ip, timeout=18):
-    source = local_address(ip, '')
+    source = local_address(ip, lan_source() if ip == local_device()[0] else '')
 
     class LocalICE(rtcicetransport.Connection):
         async def get_component_candidates(self, component, addresses, timeout=5):
@@ -33,7 +34,8 @@ def connect_local(conn, ip, timeout=18):
 
     # SDK 1.3.1 constructs its peer internally and waits for validation before
     # the public connect_timeout starts. Scope the factory to this CLI handshake.
-    with (patch.object(webrtc_driver, 'RTCPeerConnection', LocalPeer),
+    with (signaling_interface(ip, source),
+          patch.object(webrtc_driver, 'RTCPeerConnection', LocalPeer),
           patch.object(rtcicetransport, 'Connection', LocalICE)):
         runtime.call_blocking(runtime.background_loop(),
                               asyncio.wait_for(conn.connect_async(), timeout), timeout=timeout+2)

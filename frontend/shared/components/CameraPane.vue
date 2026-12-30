@@ -1,7 +1,7 @@
 <script setup>
 import {Video} from '@lucide/vue'
 import {computed} from 'vue'
-import {useVideo} from '../../communication/useVideo'
+import {useVideo} from '../../communication/webrtc/useVideo'
 
 const props=defineProps({connected:Boolean,bare:Boolean})
 const {visible,state,status}=useVideo(computed(()=>props.connected))

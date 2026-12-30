@@ -7,7 +7,7 @@ export function useCaptureCloud(device,task,panes,staticMap){
   const visibility=useDocumentVisibility()
   const live=shallowRef(null),saved=shallowRef(null)
   const message=ref(''),resultMessage=ref(''),retry=ref(0)
-  const resultId=computed(()=>task.value.phase==='synced'&&task.value.id||'')
+  const resultId=computed(()=>!task.value.rgb&&task.value.phase==='synced'&&task.value.id||'')
   const history=shallowRef(null)
   const grid=voxelGrid()
   let stamp
@@ -16,7 +16,7 @@ export function useCaptureCloud(device,task,panes,staticMap){
     history.value=null
     stamp=null
   }
-  const accumulate=computed(()=>!task.value.preview&&!resultId.value&&
+  const accumulate=computed(()=>!task.value.rgbMapping&&!task.value.preview&&!resultId.value&&
     ['idle','offline','starting','recording'].includes(task.value.phase))
   // Keep the last accumulation through stop, clear it across jobs or odom sessions.
   watch([()=>device.panel.identity,()=>device.connected,()=>task.value.job,

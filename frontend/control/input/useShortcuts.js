@@ -1,5 +1,5 @@
 import {computed, shallowReactive, watchSyncEffect, ref, nextTick, onBeforeUnmount} from 'vue'
-import {useRtc} from '../../communication/rtc'
+import {useRtc} from '../../communication/webrtc/rtc'
 
 export function useShortcuts({live, request, showNotice, postureNames, control, bindings}) {
   const rtc = useRtc()

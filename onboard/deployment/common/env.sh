@@ -19,7 +19,10 @@ ulimit -c 0
 if [[ "$1" == ssh || "$1" == ssh-check ]]; then
     cd "$release"
     if [[ "$1" == ssh-check ]]; then
-        python3 -B -c 'import ssh_service, rclpy, std_msgs.msg; ssh_service.wire.load_key(ssh_service.Path("../config/ssh.key"))'
+        if [[ ! -f libikcp.so ]]; then
+            gcc -O2 -shared -fPIC ikcp.c -o libikcp.so
+        fi
+        python3 -B -c 'import ssh_service, rclpy, std_msgs.msg; ssh_service.ssh_kcp.library(); ssh_service.wire.load_key(ssh_service.Path("../config/ssh.key"))'
         exit 0
     fi
     exec python3 -Bu ssh_service.py

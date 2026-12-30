@@ -60,7 +60,7 @@ sysctl net.core.rmem_max net.core.rmem_default net.ipv4.ipfrag_high_thresh
 
 ### 累计地图预览延迟
 
-采集期间，Orin 沿用约 1.5 秒的快照生成间隔。建图服务利用已有的 45 ms 分块定时器检查快照文件是否更新，更新后立即报告清单。电脑收到新清单就唤醒后台线程，按摘要读取和校验快照，保留 2 秒一次的状态请求。采集页面仅在录制时每 150 ms 读取本机缓存，其他阶段每 1.2 秒读取一次。
+FAST-LIO 预览约每 1.5 秒生成一张快照。建图服务每 45 ms 检查本地文件变化并通知工作台。收到读取请求时，服务立即返回一个窗口的数据，不等待下一次文件检查。工作台按清单中的分块长度连续请求后续窗口，缺块时从缺口重试，整张快照通过 SHA-256 校验后才替换画面。完整 PCD 和轨迹也使用这个传输流程。FAST-LIVO2 原生真彩单独走[逐帧 SSH 传输](../../onboard/experiments/lyrical_rtab/README.md#fast-livo2-实时真彩)。
 
 测量时用快照 SHA-256 匹配生成、通知、请求与校验事件，再关联浏览器显示。2026-12-15 静止有线测试中，两轮各生成 19 张快照，页面显示数由 14 增至 19，生成至显示的中位耗时从 1.90 秒降至 0.25 秒，显示更新间隔中位数从 2.37 秒降至 1.52 秒。测试通过 SSH 转接机载 uSLAM 消息，未覆盖无线链路。该耗时从累计快照生成后开始计量，不含此前的扫描、建图和编码。
 
@@ -137,7 +137,7 @@ cmake --build ov_msckf/build --target ov_msckf_lib
 
 机载新建图在 RTAB-Map 最终优化和静态点云清理完成后，用 OpenCV LSD 估计墙体方向。导出时统一旋转栅格、静态点云和整条轨迹。没有明确主方向时保留原方向。实时预览、原始 FAST-LIO 文件、RTAB-Map 数据库和 rays.txt 保留原坐标。安装前的 slam-check 会在机载 Python 环境检查线段检测和栅格重采样能力。
 
-结果目录的 map.yaml 和 map.pgm 是转正后的 5 cm 栅格。poses.json 中 alignment.rotationDegrees 表示绕竖轴逆时针旋转的角度，未识别到方向时为 null。fastlio.pcd 和 poses 仍按雷达原生轴约定存储，左乘 alignment.levelFromCameraInit 可得到与栅格一致的水平坐标。工作台同步时仍按录包生成导航栅格，保留机载已确定的方向，跳过重复自动旋转。手动调角仍可用。
+结果目录的 map.yaml 和 map.pgm 是转正后的 5 cm 栅格。poses.json 中 alignment.rotationDegrees 表示绕竖轴逆时针旋转的角度，未识别到方向时为 null。fastlio.pcd 和 poses 仍按雷达原生轴约定存储，左乘 alignment.levelFromCameraInit 可得到与栅格一致的水平坐标。机载建图使用 RTAB-Map LocalGridMaker 和 OccupancyGrid。poses.json 的 rtabGrid 携带同步的 YAML 文本和经 zlib 压缩、Base64 编码的 PGM，alignment.lidarHeight 给出地面参考高度。工作台核对同源录包时间并直接读取该栅格，跳过重复自动旋转。旧版机载任务未携带原图时不会重新投影，已保存地图仍可读取。机载端需同步更新 Python 和 worker。手动调角仍可用。
 
 实时预览继续使用 FAST-LIO2。回放按关键帧时间取去畸变图像，按当帧姿态调整光学系，雷达投影保留每像素最近的光轴深度。RTAB-Map 使用 VisIcp，平面位姿图和激光栅格保持原有坐标约定。相机不提供稠密深度，运动时仍有帧间时间差。
 

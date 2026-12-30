@@ -13,6 +13,10 @@ COMMAND = "as2storage/"
 REPLY = "AS2STORAGE "
 SSH_COMMAND = "as2ssh/"
 SSH_REPLY = "AS2SSH "
+SSH_UP = "as2kcp/"
+SSH_DOWN = "AS2KCP "
+SSH_STREAM = b"KCP1:"
+TEXT_LIMIT = 14000
 BLOCK = 8192
 WINDOW = 8
 HEADER = struct.Struct(">16sIBQ")  # request id, block in window, status, total bytes
@@ -25,7 +29,7 @@ def seal(cipher, prefix, payload):
 
 
 def unseal(cipher, prefix, text):
-    if not isinstance(text, str) or len(text) > 14000 or not text.startswith(prefix):
+    if not isinstance(text, str) or len(text) > TEXT_LIMIT or not text.startswith(prefix):
         return None
     try:
         raw = base64.b64decode(text[len(prefix):], validate=True)
@@ -100,13 +104,20 @@ def spin(service, name, maintenance=None):
     node = rclpy.create_node(name)
     if maintenance:
         node.create_timer(1, maintenance)
-    publisher = node.create_publisher(String, "/uslam/server_log", 16)
+    streaming = hasattr(service, "tick")
+    publisher = node.create_publisher(String, "/uslam/server_log", service.window if streaming else 16)
+    if streaming:
+        def tick():
+            for reply in service.tick():
+                publisher.publish(String(data=reply))
+        node.create_timer(service.interval, tick)
 
     def receive(msg):
         text = msg.data
         for reply in service.respond(text):
             publisher.publish(String(data=reply))
-            time.sleep(.003)
+            if not streaming:
+                time.sleep(.003)
 
     node.create_subscription(String, "/uslam/client_command", receive, qos_profile_sensor_data)
     try:

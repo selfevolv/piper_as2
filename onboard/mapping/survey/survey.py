@@ -93,12 +93,11 @@ def paired(poses, scans):
 
 
 def build(folder, reference, metadata, poses, scans):
-    env = dict(os.environ, LD_LIBRARY_PATH="")
+    env = dict(os.environ, LD_LIBRARY_PATH="", AS2_RTAB_NATIVE_GRID="1", AS2_RTAB_SESSION_GRID="1")
     frames = []
     last = None
     for ts, sensor, points in paired(poses, scans):
         p = xya(sensor)
-        # Retain the first three independent scans for the grid's three-hit vote.
         if len(frames) >= 3 and math.dist(last[:2], p[:2]) < .08 and abs(
                 math.remainder(last[2]-p[2], 2*math.pi)) < .12:
             continue
@@ -123,19 +122,21 @@ def build(folder, reference, metadata, poses, scans):
         raise ValueError("同步点云或地面观测不足")
     db, log = folder/"memory.db", folder/"session.txt"
     previous = db.exists()
-    with subprocess.Popen([TOOLS/"worker", db, log, folder, "cloud"], env=env,
+    with subprocess.Popen([HOME/"mapping/current/worker", db, log, folder, str(frames[0][3])], env=env,
                           stdin=subprocess.PIPE, stdout=sys.stderr) as proc:
-        for ts, pose, path, _ in frames:
+        for ts, pose, path, h in frames:
             proc.stdin.write(struct.pack("<5d", ts/1e9, *pose, path.stat().st_size//12))
-            with path.open("rb") as scan:
-                shutil.copyfileobj(scan, proc.stdin)
+            local = np.fromfile(path, "<f4").reshape(-1, 3)
+            local[:, 2] -= h
+            proc.stdin.write(local.tobytes())
         proc.stdin.close()
         if proc.wait():
             raise ValueError("RTAB-Map 建图失败")
     lines = log.read_text().splitlines()
     joined = any(line.startswith("join ") for line in lines)
     ids = [line.split()[1] for line in lines if line.startswith("frame ")]
-    optimized = {k: planar(*map(float, p)) for _, k, *p in (s.split() for s in lines if s.startswith("pose "))}
+    optimized = {str(int(row[0])): planar(row[2], row[3], row[5])
+                 for row in np.loadtxt(folder/"rays.txt", ndmin=2)}
     if lines[-1] != "closed" or len(ids) != len(frames) or (previous and not joined):
         raise ValueError("RTAB-Map 未完成会话关联")
     meta = dict(score=locator.score, alternative=locator.alternative, joined=joined,
@@ -143,6 +144,7 @@ def build(folder, reference, metadata, poses, scans):
     with ZipFile(folder/"result.zip", "w") as out:
         out.write(db, "memory.db")
         out.write(log, "session.txt")
+        out.write(folder/"grid.bin", "grid.bin")
         for key, (ts, _, path, h) in zip(ids, frames):
             pose = optimized[key].copy()
             pose[2, 3] = h

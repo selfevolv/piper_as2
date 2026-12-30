@@ -16,17 +16,20 @@ AS2 × PiPER 工作台面向 AS2 四足机器人的遥操作、环境感知、�
 
 ## Windows 安装
 
-安装前需准备 Git、Python、[uv](https://docs.astral.sh/uv/) 和 Node.js 24。首次安装需要联网。除非另有说明，本文命令均在 Windows 工作站的仓库根目录下使用 PowerShell 执行。
+完整安装需要 Python、[uv](https://docs.astral.sh/uv/)、Git、Node.js 24（含 npm）和 MinGW-w64 GCC。首次安装需要联网。除非另有说明，本文命令均在 Windows 工作站的仓库根目录下使用 PowerShell 执行。
+
+安装 WebRTC 主站时会编译无线 SSH 使用的 KCP 动态库。请将与主站 Python 架构一致的 `gcc.exe` 加入 PATH，或用 `$env:CC` 指定兼容 GCC 的 C 编译器路径。单独安装前端、DDS 或仿真组件无需 GCC。
 
 ```powershell
+python scripts/setup/setup_as2.py --check
 python scripts/setup/setup_as2.py
 ```
 
-默认安装 WebRTC 主站、Vue 前端和 DDS 数据服务。主站与 DDS 数据服务依赖不同版本的 Python 和 NumPy，安装脚本为二者分别配置虚拟环境。
+`--check` 只检查所选组件需要的命令是否可用，不下载或安装依赖。下表的各条命令也可以追加这个选项。默认安装 WebRTC 主站、Vue 前端和 DDS 数据服务。主站与 DDS 数据服务依赖不同版本的 Python 和 NumPy，安装脚本为二者分别配置虚拟环境。
 
 | 组件 | 独立安装或更新命令 | 运行环境 |
 |---|---|---|
-| 主站、WebRTC 与部署工具 | `python scripts/setup/setup_as2.py webrtc` | Python 3.12 · `.venvs/webrtc` |
+| 主站、WebRTC 与部署工具 | `python scripts/setup/setup_as2.py webrtc` | Python 3.12 · `.venvs/webrtc` · [KCP](scripts/setup/setup_kcp.py) |
 | DDS 数据服务与录包回放 | `python scripts/setup/setup_as2.py dds` | Python 3.10 · `.venvs/dds310` |
 | 前端与浏览器测试工具 | `python scripts/setup/setup_as2.py ui` | Node.js 24 · [依赖锁定文件](dependencies/node/package-lock.json) |
 
@@ -43,6 +46,10 @@ python scripts/setup/setup_as2.py
 [启动脚本](scripts/launch/start-as2.ps1)依次构建前端、启动主站和 DDS 数据服务。服务启动后，访问[本地工作台](http://127.0.0.1:8765/)。在[服务状态](http://127.0.0.1:8765/health/services)中，`services.dds.available` 为 `true` 表示数据服务已就绪。
 
 启动工作台不会自动连接设备、采集数据或发送运动指令。未连接真机时，可使用本地数据管理、回放和仿真功能。
+
+### Quest 3 无线遥操作
+
+首次使用先按[头显连接和验收](docs/guides/teleoperation.md#quest-3-驾驶与验收)通过 USB 安装。完成配对后，在两个终端分别运行 `.\scripts\launch\start-as2.ps1 -VR` 和 `.\scripts\launch\start-quest-link.ps1`。头显打开 `http://127.0.0.1:8792/`，电脑「运动控制」选择「VR 控制」。连接异常时，用 `.\scripts\launch\start-quest-link.ps1 -CheckOnly` 检查本机配置。
 
 ### 真机操作流程
 
@@ -185,6 +192,7 @@ Get-Content (Join-Path $release 'SHA256SUMS')
 |---|---|---|---|
 | 公共通信 | [frontend/communication](frontend/communication/) | [workstation/communication](workstation/communication/) | [onboard/communication](onboard/communication/) |
 | 运动控制 | [frontend/control](frontend/control/) | [workstation/control](workstation/control/) | [onboard/control](onboard/control/) |
+| Quest 3 遥操作 | [头显页面](frontend/control/quest/headset/) · [电脑端输入](frontend/control/quest/desktop/useVrDrive.js) | [本机配对](workstation/communication/quest/pairing.py) · [无线配对](workstation/communication/quest/wireless.py) · [点云投影](workstation/mapping/capture/quest_cloud.py) | 复用 AS2 运动控制和雷达数据 |
 | 环境感知 | [frontend/perception](frontend/perception/) | [workstation/perception](workstation/perception/) | [onboard/perception](onboard/perception/) |
 | 建图定位 | [frontend/mapping](frontend/mapping/) | [workstation/mapping](workstation/mapping/) | [onboard/mapping](onboard/mapping/) |
 | 自主导航 | [frontend/navigation](frontend/navigation/) | [workstation/navigation](workstation/navigation/) | [onboard/navigation](onboard/navigation/) |
@@ -198,9 +206,9 @@ Get-Content (Join-Path $release 'SHA256SUMS')
 
 | 模块 | [前端](frontend/) | [工作站端](workstation/) | [机载端](onboard/) |
 |---|---|---|---|
-| 公共通信 | [直接查看源码](frontend/communication/) | [audio](workstation/communication/audio/) · [dds](workstation/communication/dds/) · [http](workstation/communication/http/) · [ros](workstation/communication/ros/) · [webrtc](workstation/communication/webrtc/) | [直接查看源码](onboard/communication/) |
-| 运动控制 | [drive](frontend/control/drive/) · [input](frontend/control/input/) | [safety](workstation/control/safety/) · [sport](workstation/control/sport/) · [teleop](workstation/control/teleop/) | [直接查看源码](onboard/control/) |
-| 环境感知 | [cloud](frontend/perception/cloud/) · [diagnostics](frontend/perception/diagnostics/) | [camera](workstation/perception/camera/) · [lidar](workstation/perception/lidar/) · [state](workstation/perception/state/) | [body](onboard/perception/body/) · [lidar](onboard/perception/lidar/) |
+| 公共通信 | [device](frontend/communication/device/) · [diagnostics](frontend/communication/diagnostics/) · [orin](frontend/communication/orin/) · [webrtc](frontend/communication/webrtc/) | [audio](workstation/communication/audio/) · [dds](workstation/communication/dds/) · [device](workstation/communication/device/) · [http](workstation/communication/http/) · [orin](workstation/communication/orin/) · [quest](workstation/communication/quest/) · [ros](workstation/communication/ros/) · [webrtc](workstation/communication/webrtc/) | [直接查看源码](onboard/communication/) |
+| 运动控制 | [drive](frontend/control/drive/) · [input](frontend/control/input/) · [quest](frontend/control/quest/) | [safety](workstation/control/safety/) · [sport](workstation/control/sport/) · [teleop](workstation/control/teleop/) | [直接查看源码](onboard/control/) |
+| 环境感知 | [camera](frontend/perception/camera/) · [cloud](frontend/perception/cloud/) · [diagnostics](frontend/perception/diagnostics/) · [state](frontend/perception/state/) | [camera](workstation/perception/camera/) · [lidar](workstation/perception/lidar/) · [state](workstation/perception/state/) | [body](onboard/perception/body/) · [lidar](onboard/perception/lidar/) |
 | 建图定位 | [viewer](frontend/mapping/viewer/) · [workspace](frontend/mapping/workspace/) | [capture](workstation/mapping/capture/) · [grid](workstation/mapping/grid/) · [jobs](workstation/mapping/jobs/) · [registration](workstation/mapping/registration/) | [fastlio](onboard/mapping/fastlio/) · [localization](onboard/mapping/localization/) · [preview](onboard/mapping/preview/) |
 | 自主导航 | [map](frontend/navigation/map/) · [mission](frontend/navigation/mission/) · [patrol](frontend/navigation/patrol/) | [mission](workstation/navigation/mission/) · [patrol](workstation/navigation/patrol/) | [config](onboard/navigation/config/) · [mission](onboard/navigation/mission/) · [stack](onboard/navigation/stack/) |
 | 数据管理 | [capture](frontend/data/capture/) · [library](frontend/data/library/) · [replay](frontend/data/replay/) | [capture](workstation/data/capture/) · [library](workstation/data/library/) · [quality](workstation/data/quality/) · [replay](workstation/data/replay/) | [直接查看源码](onboard/data/) |
@@ -214,7 +222,8 @@ WebRTC 信令与 SDK 在 [communication/webrtc](workstation/communication/webrtc
 | 工作站端服务 | [服务入口](workstation/app/) · [运行配置与子进程](workstation/runtime/) · [静态资源](workstation/assets/) |
 | 机载支持 | [部署](onboard/deployment/) · [实验](onboard/experiments/) |
 | [shared/](shared/) | 机体参数、定位、雷达投影、避障和建图的共用实现 |
-| [simulation/](simulation/) | [bench](simulation/bench/) · [build](simulation/build/) · [experiments](simulation/experiments/) · [include](simulation/include/) · [src](simulation/src/) |
+| [hardware/](hardware/README.md) | [巡检样机](hardware/README.md#巡检样机) · [生成整机](hardware/cad/compact_power.py) · [零件源码](hardware/cad/) · [原厂资料](hardware/references/README.md) |
+| [simulation/](simulation/) | [bench](simulation/bench/) · [build](simulation/build/) · [experiments](simulation/experiments/) · [fastlivo2](simulation/fastlivo2/) · [include](simulation/include/) · [src](simulation/src/) |
 | [scripts/](scripts/) | [communication](scripts/communication/) · [data](scripts/data/) · [deployment](scripts/deployment/) · [launch](scripts/launch/) · [mapping](scripts/mapping/) · [setup](scripts/setup/) · [simulation](scripts/simulation/) · [verification](scripts/verification/) |
 | [tests/](tests/) | [workstation](tests/workstation/) · [browser](tests/browser/) · [fixtures](tests/fixtures/) · [frontend](tests/frontend/) · [onboard](tests/onboard/) · [simulation](tests/simulation/) |
 | [docs/](docs/) | [architecture](docs/architecture/) · [deployment](docs/deployment/) · [development](docs/development/) · [guides](docs/guides/) · [navigation](docs/navigation/) · [sensors](docs/sensors/) · [simulation](docs/simulation/) |

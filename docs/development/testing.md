@@ -50,6 +50,6 @@ Piper 搬运测试使用实际墙钟测量 [QP 求解周期](../../workstation/s
 
 `scripts/mapping/assemble.py` 从原生 FAST-LIO 点云导出。仅有逐帧配准 NPY 时使用 `scripts/mapping/assemble-lio.py`，后者支持时间截断。不要对已配准点重复变换。
 
-- `scripts/mapping/refine_walk.py` 复核重力对齐和地图融合，`walk_grid.py` 从地面证据生成栅格。
+- `scripts/mapping/refine_walk.py` 复核重力对齐和地图融合。
 - `scripts/mapping/relocalize_walk.py` 使用静止扫描做冷启动复核。用 `walk_extrinsics.py` 检查独立标定点。
 - 扫掠范围见[轮廓核验](../architecture/as2-envelope.md)。上述工具不下发运动指令。

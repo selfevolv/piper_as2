@@ -16,7 +16,6 @@ from relocalize_walk import solve, cKDTree, level_scan, hypotheses
 from walk_extrinsics import calibrate
 from refine_walk import floor_frame, fuse, transform
 from mapping.registration.local_map import read_reference_map
-from walk_grid import votes, classify, FREE, UNKNOWN, OCCUPIED
 
 
 class WalkTests(unittest.TestCase):
@@ -29,29 +28,9 @@ class WalkTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             floor_frame(p[:3])
 
-    def test_distinct_scan_votes(self):
+    def test_one_scan_does_not_fuse_duplicate_returns(self):
         p = np.tile([1.01, 1.01, 0.4], (100, 1))
         self.assertEqual(len(fuse([p], 0.05)), 0)
-        _, g, o, u = votes([p], 0.05, [[0, 0]])
-        self.assertEqual(int(o.max()), 1)
-        self.assertEqual(int((classify(g, o, u) == OCCUPIED).sum()), 0)
-        _, g, o, u = votes([p] * 3, 0.05, [[0, 0]] * 3)
-        self.assertEqual(int((classify(g, o, u) == OCCUPIED).sum()), 1)
-
-    def test_conflicts(self):
-        g = np.array([0, 4, 20, 4, 4])
-        self.assertEqual(
-            classify(g, np.array([0, 0, 4, 2, 0]), np.array([0, 0, 0, 0, 8])).tolist(),
-            [UNKNOWN, FREE, OCCUPIED, UNKNOWN, UNKNOWN],
-        )
-        self.assertLess(0.25, 1 - UNKNOWN / 255)
-        self.assertGreater(0.65, 1 - UNKNOWN / 255)
-
-    def test_near_low_hit_is_ambiguous(self):
-        scan = np.array([[0.52, 0.04, 0.15]])
-        _, g, o, u = votes([scan] * 4, 0.05, [[0, 0]] * 4)
-        self.assertTrue((classify(g, o, u) == UNKNOWN).all())
-        self.assertEqual(u.max(), 4)
 
     def test_registered_frames_and_native_cloud_are_not_transformed_twice(self):
         scripts = Path(__file__).resolve().parents[2] / "scripts"

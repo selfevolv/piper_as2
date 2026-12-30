@@ -2,7 +2,7 @@
 import {darkView,viewBackground} from '../../shared/renderers/viewTheme.js'
 import {computed,onMounted,onBeforeUnmount,ref,watch} from 'vue'
 import {useDocumentVisibility} from '@vueuse/core'
-import {useLivePose} from '../../communication/useLivePose.js'
+import {useLivePose} from '../../perception/state/useLivePose.js'
 import {localRobot,localStage} from './localStage.js'
 import * as THREE from 'three'
 import {OrbitControls} from 'three/addons/controls/OrbitControls.js'

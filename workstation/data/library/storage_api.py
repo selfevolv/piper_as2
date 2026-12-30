@@ -85,7 +85,7 @@ def with_copies(data):
 
 def progressive_scan(request):
     """Publish disk usage before running du and inspecting recording metadata."""
-    from app.dashboard.orin_session import OrinSession
+    from communication.orin.session import OrinSession
     from runtime.config.as2_target import current
 
     owner = request.app.state.server.session

@@ -12,18 +12,18 @@ import {asStop,poseOf,fromStop,samePose} from './routeModel.js'
 const props=defineProps({seed:Object,byId:Map,onboard:Boolean,locked:Boolean,canSave:Boolean,notice:String})
 const emit=defineEmits(['back','use','write','orient','clear'])
 const places=ref(props.seed.points.map(p=>({...p})))
-const selected=ref(places.value.length-1),ids=ref(null),sorting=ref(null)
+const selected=ref(-1),ids=ref(null),sorting=ref(null)
 const title=props.seed.name||'',name=ref(''),angle=ref(0)
 const form=ref(''),dialog=ref(),board=ref()
 const names=computed(()=>places.value.map(p=>props.byId.get(p.pointId)?.name||''))
 const markers=computed(()=>(sorting.value??places.value).map(p=>[p.x,p.y,p.yaw]))
 const chosen=computed(()=>places.value.filter((_,i)=>ids.value?.has(i)))
 const valid=computed(()=>places.value.length>=2&&places.value.every(p=>[p.x,p.y].every(Number.isFinite)))
-function select(i){selected.value=i}
+function select(i){selected.value=selected.value===i?-1:i}
 function append(p){
   if(props.locked||ids.value)return
   places.value.push(p)
-  select(places.value.length-1)
+  selected.value=places.value.length-1
 }
 const action=props.onboard?'arrive':'dwell'
 function pick(x,y,yaw){append({x,y,yaw,action})}
@@ -41,12 +41,12 @@ function move(i,patch){
   // A local adjustment creates a temporary stop. The library is only edited in Points.
   if(!samePose(old,next))delete next.pointId
   places.value[i]=next
-  if(!ids.value)select(i)
+  if(!ids.value)selected.value=i
 }
 function selectMany(indices){
   if(props.locked)return
   ids.value=new Set(indices)
-  select(-1)
+  selected.value=-1
 }
 function toggle(i){
   const next=new Set(ids.value??(selected.value<0?[]:[selected.value]))

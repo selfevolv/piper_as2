@@ -1,11 +1,10 @@
-"""Project verified native FAST-LIO output. Raw scans supply evidence, never a second pose."""
+"""Import FAST-LIO geometry and the matching RTAB-Map occupancy raster."""
 import json
 
 import numpy as np
 
-from mapping.registration.builder import GridBuilder, level
-from mapping.grid.grid import vote
-from mapping.registration.local_map import level_basis, open_map, transform
+from mapping.grid.grid_io import rtab_grid
+from mapping.registration.local_map import open_map, transform
 
 
 def sidecar(folder, key, job):
@@ -20,8 +19,17 @@ def sidecar(folder, key, job):
     return doc
 
 
-class FastLioBuilder(GridBuilder):
-    onboard_rotation = None
+class FastLioBuilder:
+    """Consume the registered raster, never rasterize the cloud again."""
+    resolution = .05
+
+    def __init__(self):
+        self.poses = []
+
+    def grid(self):
+        if len(self.poses) != len(self.stamps):
+            raise ValueError("未完整核对 RTAB-Map 轨迹")
+        return self.raster
 
     def load(self, folder, key, job):
         from pypcd4 import PointCloud
@@ -32,13 +40,21 @@ class FastLioBuilder(GridBuilder):
         if not isinstance(alignment, dict):
             raise ValueError("机载地图转正信息无效")
         self.onboard_rotation = alignment.get("rotationDegrees")
-        if self.onboard_rotation is not None:
-            basis = np.asarray(alignment.get("levelFromCameraInit"), dtype=float)
-            if (type(self.onboard_rotation) not in (int, float) or not -45 <= self.onboard_rotation <= 45
-                    or basis.shape != (3, 3) or not np.isfinite(basis).all()
-                    or not np.allclose(basis.T @ basis, np.eye(3)) or np.linalg.det(basis) <= 0):
-                raise ValueError("机载地图转正坐标系无效")
-            self.onboard_basis = basis
+        if self.onboard_rotation is None:
+            self.onboard_rotation = 0.
+        self.raster = rtab_grid(doc.get("rtabGrid"))
+        basis = np.asarray(alignment.get("levelFromCameraInit"), dtype=float)
+        height = alignment.get("lidarHeight")
+        if (type(self.onboard_rotation) not in (int, float) or not -45 <= self.onboard_rotation <= 45
+                or type(height) not in (int, float) or not np.isfinite(height) or height <= 0
+                or basis.shape != (3, 3) or not np.isfinite(basis).all()
+                or not np.allclose(basis.T @ basis, np.eye(3)) or np.linalg.det(basis) <= 0):
+            raise ValueError("机载地图坐标系无效")
+        self.frame = np.eye(4)
+        self.frame[:3, :3] = basis
+        self.frame[2, 3] = height
+        self.registration = dict(heightFrame="ground", lidarHeight=height, gridSource="RTAB-Map",
+                                 map_T_camera_init=self.frame.tolist(), child="body")
         self.pipeline = " → ".join(str(doc[k]) for k in ("algorithm", "cleanup") if doc.get(k))
         rows = doc.get("poses")
         if (not isinstance(rows, list) or doc.get("odom") != len(rows)
@@ -61,25 +77,10 @@ class FastLioBuilder(GridBuilder):
             if len(self.source) != cloud.points or not np.isfinite(self.source).all():
                 raise ValueError("FAST-LIO 点云格式错误")
 
-    def start(self, gravity):
-        from scipy.spatial import cKDTree
-
-        if gravity is None or not 7 < np.linalg.norm(gravity) < 12:
-            raise ValueError("缺少可靠的初始 IMU 重力方向")
-        local = self.source[np.linalg.norm(self.source, axis=1) < 4.]
-        self.frame = level(local, gravity)
-        if self.onboard_rotation is not None:
-            # Uploaded geometry already contains the yaw correction. Refine
-            # the floor normal without resetting X to the raw LiDAR axis.
-            normal = self.onboard_basis @ self.frame[2, :3]
-            self.frame[:3, :3] = level_basis(normal) @ self.onboard_basis
         self.xyz = transform(self.source, self.frame).astype("<f4")
         del self.source
-        self.tree = cKDTree(self.xyz)
-        self.registration = dict(heightFrame="ground", lidarHeight=float(self.frame[2, 3]),
-                                 map_T_camera_init=self.frame.tolist(), child="body")
 
-    def add(self, stamp, xyz, gravity):
+    def add(self, stamp):
         i = len(self.poses)
         if i == len(self.stamps):
             return
@@ -88,17 +89,5 @@ class FastLioBuilder(GridBuilder):
             return  # IMU warm-up and scans without an odometry output.
         if delta > 1_000_000:
             raise ValueError("FAST-LIO 轨迹与录包扫描结束时间不符")
-        if not i:
-            self.start(gravity)
         pose = self.frame @ self.native[i]
-        # A native PCD no longer carries scan IDs. Recover per-scan support for its
-        # actual points, so one dense return never counts as three observations.
-        points = xyz[:, :3]
-        distance = np.linalg.norm(points, axis=1)
-        world = transform(points[(distance > .27) & (distance < 12)], pose)
-        _, ids = self.tree.query(world, distance_upper_bound=.075)
-        hits = self.xyz[ids[ids < len(self.xyz)]]
-        if not len(hits):
-            raise ValueError("录包扫描与 FAST-LIO 地图没有重合")
-        vote(self.counts, hits, pose[:2, 3], *self.indices(hits))
         self.poses.append(dict(stamp_ns=int(self.stamps[i]), map_T_sensor=pose.tolist()))

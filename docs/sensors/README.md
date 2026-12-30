@@ -28,10 +28,9 @@
 
 ## Windows
 
-按[安装说明](../../README.md)准备环境。日常启动使用 `.\scripts\launch\start-as2.ps1`。如需单独检查数据服务，可在主站停止后执行以下命令。
+按[安装说明](../../README.md#windows-安装)准备环境。在仓库根目录用 PowerShell 执行 `.\scripts\launch\start-as2.ps1` 启动工作台。如需单独检查数据服务，可在主站停止后执行以下命令。
 
 ```powershell
-Set-Location D:\EmbodiedAI\piper_as2
 .\scripts\launch\start-as2-sensors.ps1 -Mode idle
 ```
 

@@ -1,6 +1,6 @@
 import {createApp, h, reactive} from 'vue'
 import {createPinia} from 'pinia'
-import {useRtc} from '../../frontend/communication/rtc'
+import {useRtc} from '../../frontend/communication/webrtc/rtc'
 import ControlSession from '../../frontend/control/drive/ControlSession.vue'
 import Drive from '../../frontend/control/drive/Drive.vue'
 import Onboard from '../../frontend/app/Onboard.vue'

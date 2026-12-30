@@ -1,5 +1,6 @@
 # Frozen navigation manifests hash the exact bytes deployed to Linux.
 onboard/**/*.sh text eol=lf
+onboard/experiments/lyrical_rtab/fastlivo2/as2.patch text eol=lf
 onboard/deployment/navigation/*.service text eol=lf
 onboard/deployment/common/as2-rtc.service text eol=lf
 onboard/**/*.xml text eol=lf

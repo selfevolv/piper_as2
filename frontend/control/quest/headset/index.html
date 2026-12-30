@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>AS2 · Quest 3</title>
+  <link rel="icon" href="/icon.svg">
+  <link rel="stylesheet" href="/vr.css">
+  <script type="importmap">{"imports":{"three":"/three.module.min.js","three/addons/postprocessing/Pass.js":"/Pass.js"}}</script>
+  <script type="module" src="/vr.js"></script>
+</head>
+<body class="headset">
+  <main class="vrdesk">
+    <div class="vrtools">
+      <div><strong>AS2　/　前视与 VR 控制</strong><span>单目前视</span></div>
+      <button id="vrView" aria-pressed="false">切至第三人称</button>
+      <button id="vrMap" aria-pressed="true" title="切换第三人称地图样式">近景点云</button>
+      <button id="vrGuide" aria-pressed="true">隐藏按键</button>
+      <button id="vrPlain" hidden>普通 VR（无实景）</button>
+      <button id="vrEnter" disabled>进入 VR</button>
+    </div>
+    <canvas id="vrPanel" width="1920" height="1200" aria-label="实时前视、近景累计点云与 RGB 映射、机器狗位置与朝向、机身姿态、运动反馈"></canvas>
+    <p id="vrStatus" role="status">正在检测头显…</p>
+    <p>转头环绕观察机器狗。按住右手侧握键，左右移动调方位，上下调俯角，前推拉近、后拉推远。右扳机拖动小窗。单臂用左杆，双臂用右杆。回中后短按切提示，长按 0.65 秒复位镜头。制动响应后松键回中，确认停稳再按下并松开左侧握键，等「控制中」后重新推杆。</p>
+  </main>
+</body>
+</html>

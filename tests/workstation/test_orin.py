@@ -15,7 +15,7 @@ class OrinTests(unittest.TestCase):
         import asyncio
         from types import SimpleNamespace
         with webrtc_imports():
-            from app.dashboard.dashboard import orin_ssh
+            from communication.device.device_api import orin_ssh
             from fastapi import HTTPException
             from runtime.config import as2_target, orin_ssh as config
             from starlette.requests import Request
@@ -130,7 +130,7 @@ class OrinTests(unittest.TestCase):
 
     def test_dashboard_rejects_custom_command_and_returns_unknown_offline(self):
         with webrtc_imports():
-            from app.dashboard.dashboard import orin_status
+            from communication.orin.orin_api import orin_status
             from fastapi import HTTPException
             from starlette.requests import Request
 

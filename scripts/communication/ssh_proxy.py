@@ -1,51 +1,63 @@
 """OpenSSH ProxyCommand for one paired AS2. stdout is SSH binary data only."""
-import base64
 import os
 from contextlib import contextmanager, suppress
 import socket
 import subprocess
 import time
 from pathlib import Path
-from queue import Empty, Queue
 import sys
 from threading import Thread
 
 ROOT = Path(__file__).resolve().parents[2]
 
 
-def pump(link, output):
-    queue = Queue(maxsize=8)
+def pump(peer, output, token, input_fd=0):
+    from scripts.data import ssh_kcp
+    from websockets.exceptions import ConnectionClosed
 
-    def reader():
-        while True:
-            try:
-                block = os.read(0, 5888)
-            except OSError:
-                block = b""
-            queue.put(block)
-            if not block:
-                return
+    # Use a socket pair for bounded OS pipe backpressure on Windows as well
+    # as POSIX. Only this loop calls KCP. Blocking stdio never delays ACKs.
+    transport, stdio = socket.socketpair()
+    stream = ssh_kcp.Stream(transport, token)
 
-    Thread(target=reader, daemon=True).start()
-    turn = 0
-    idle = False
-    while True:
+    def stdin():
+        with suppress(OSError):
+            while data := os.read(input_fd, 65536):
+                stdio.sendall(data)
+            stdio.shutdown(socket.SHUT_WR)
+
+    def stdout():
         try:
-            data = queue.get(timeout=.04 if idle else 0)
-            if not data:
+            while data := stdio.recv(65536):
+                output.write(data)
+                output.flush()
+        except OSError:
+            with suppress(OSError):
+                stdio.shutdown(socket.SHUT_RDWR)
+
+    reader = Thread(target=stdin, daemon=True)
+    writer = Thread(target=stdout, daemon=True)
+    reader.start()
+    writer.start()
+    try:
+        while peer.is_connected and time.monotonic() < stream.expires:
+            for packet in stream.tick():
+                peer.socket.send(packet)
+            if stream.got_eof:
+                writer.join()
                 return
-        except Empty:
-            data = b""
-        turn += 1
-        _, reply = link.window("exchange", turn=turn, block=base64.b64encode(data).decode())
-        if reply == b"\1":
-            return
-        if not reply.startswith(b"\0"):
-            raise ConnectionError("Invalid SSH response")
-        idle = len(reply) == 1
-        if not idle:
-            output.write(reply[1:])
-            output.flush()
+            try:
+                reply = peer.socket.recv(timeout=ssh_kcp.INTERVAL/1000)
+            except TimeoutError:
+                continue
+            if not isinstance(reply, bytes):
+                raise ConnectionError("Invalid SSH stream packet")
+            stream.input(reply)
+    except ConnectionClosed:
+        return
+    finally:
+        stream.reset()
+        stdio.close()
 
 
 class SocketPeer:
@@ -115,6 +127,23 @@ def shared_peer(target):
         yield SocketPeer(peer)
 
 
+def negotiate(peer, cipher):
+    from scripts.data import storage_wire as wire
+    from data.library.storage_link import Wireless
+
+    link = Wireless(peer, cipher, wire.SSH_COMMAND, wire.SSH_REPLY)
+    peer.receive = link.receive
+    link.open()
+    token = bytes.fromhex(link.session)
+    try:
+        _, reply = link.window("stream")
+    except ValueError as exc:
+        raise ConnectionError("Orin rejected KCP. Check the paired SSH service version.") from exc
+    if len(token) != 16 or reply != wire.SSH_STREAM + token:
+        raise ConnectionError("Invalid SSH stream negotiation")
+    return token
+
+
 def main(target):
     if os.name == "nt":
         import msvcrt
@@ -124,20 +153,15 @@ def main(target):
     # Keep SDK console messages out of the SSH stream.
     with open(os.devnull, "wb") as sink:
         os.dup2(sink.fileno(), 1)
-    from scripts.data import storage_wire as wire
-    from data.library.storage_link import Wireless
+    from scripts.data import ssh_kcp, storage_wire as wire
 
+    try:
+        ssh_kcp.library()
+    except OSError as exc:
+        raise SystemExit("KCP unavailable. Run python scripts/setup/setup_kcp.py") from exc
     cipher = wire.load_key(target.folder/"ssh.key")
     with output, shared_peer(target) as conn:
-        link = Wireless(conn, cipher, wire.SSH_COMMAND, wire.SSH_REPLY)
-        conn.receive = link.receive
-        try:
-            link.open()
-            pump(link, output)
-        finally:
-            if link.session and conn.is_connected:
-                with suppress(ConnectionError, TimeoutError, ValueError):
-                    link.window("close")
+        pump(conn, output, negotiate(conn, cipher))
 
 
 if __name__ == "__main__":

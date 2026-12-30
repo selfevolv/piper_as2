@@ -140,6 +140,8 @@ def install_storage():
 
 
 def install_ssh(target=None):
+    from scripts.setup.setup_kcp import build
+    build()
     files = package_files("ssh")
     install_paired("ssh", "ssh-" + uuid.uuid4().hex[:12], files, target)
 

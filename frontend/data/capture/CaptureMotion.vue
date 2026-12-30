@@ -1,7 +1,7 @@
 <script setup>
 import Button from '../../shared/ui/Button.vue'
 import {computed, inject} from 'vue'
-import DeviceLink from '../../communication/DeviceLink.vue'
+import DeviceLink from '../../communication/device/DeviceLink.vue'
 import MotionPad from '../../control/input/MotionPad.vue'
 
 defineProps({locked:Boolean})

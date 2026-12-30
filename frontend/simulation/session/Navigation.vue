@@ -210,7 +210,7 @@ function applyPlaces({patrol,points,loops}){
   if(patrol)editStops(targets)
   else {setPatrol(false);select(targets[0])}
   edit.loops=loops
-  selectedStation.value=targets.length-1
+  resetSelection()
 }
 const surveyInFlight=computed(()=>autoSurvey.value||live.value.phase==='boot')
 function pauseSurvey(){
@@ -380,7 +380,10 @@ function selectMarker(i){
   if(pointLibrary.value)pointLibrary.value.select(i)
   else selectedStation.value=i
 }
-watch([()=>binding.value?.version,patrol],()=>{selectedStation.value=editTargets.value.length-1})
+function resetSelection(){
+  selectedStation.value=patrol.value?-1:editTargets.value.length-1
+}
+watch([()=>binding.value?.version,patrol],resetSelection)
 watch([current,goal,()=>ui.world,stops,patrol,goalLocked,options,capture,overlay,canEditMap,visibleViews,libraryTargets],([s,target,scene],[prev,oldGoal,oldScene])=>{
   if(!s.phase)return
   const initial=scene!==oldScene||!prev?.phase

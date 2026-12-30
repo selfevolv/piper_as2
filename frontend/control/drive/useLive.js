@@ -1,6 +1,6 @@
 import {computed, watch, shallowReactive, onBeforeUnmount, onMounted} from 'vue'
 import {useEventListener} from '@vueuse/core'
-import {useRtc} from '../../communication/rtc'
+import {useRtc} from '../../communication/webrtc/rtc'
 import {liveActivity} from '../../data/replay/activities'
 
 export function useLive() {

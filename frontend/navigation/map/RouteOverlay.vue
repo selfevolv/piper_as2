@@ -2,6 +2,7 @@
 import {computed,ref,watch} from 'vue'
 import {useElementSize,useEventListener} from '@vueuse/core'
 import {layoutPins} from './pinLayout.js'
+import {selectionKeysActive} from '../patrol/useSelectionKeys.js'
 
 const props=defineProps(['bottomInset','batch','placement','catalog','hideLinks','markers','route','selected','editable','projectBack','contains'])
 const emit=defineEmits(['select','edit'])
@@ -103,7 +104,7 @@ function cancel(){
   gesture.value=null
   turning.value=false
 }
-useEventListener(window,'keydown',e=>{if(e.key==='Escape')dismiss()})
+useEventListener(window,'keydown',e=>{if(e.key==='Escape'&&selectionKeysActive(layer,e))dismiss()})
 watch([()=>props.editable,()=>props.route.length],()=>{cancel();collapsed.value=false})
 watch(()=>props.selected,i=>{collapsed.value=false;if(gesture.value?.index!==i)cancel()})
 watch(()=>props.batch?.ids,()=>{if(gesture.value?.batch||gesture.value?.box)cancel()})
@@ -119,7 +120,10 @@ function pressPin(e,index){
   const rect=e.currentTarget.getBoundingClientRect()
   const distance=Math.hypot(e.clientX-rect.left-rect.width/2,e.clientY-rect.top-rect.height/2)
   const rim=index===props.selected&&points.value[index].yaw==null&&distance>=pinRadius-5
-  begin(e,index,rim,rim)
+  if(!begin(e,index,rim,rim))return
+  // A second press can still turn into a drag. Toggle only on a plain release.
+  if(index===props.selected)gesture.value.reselect=true
+  else emit('select',index)
 }
 function begin(e,index,turn=false,handle=false){
   if(props.catalog)return
@@ -128,7 +132,7 @@ function begin(e,index,turn=false,handle=false){
   const {x,y}=points.value[index]
   e.currentTarget.setPointerCapture(e.pointerId)
   gesture.value={id:e.pointerId,index,turn,handle,x,y,startX:e.clientX,startY:e.clientY}
-  if(!turn)emit('select',index)
+  return true
 }
 function move(e){
   const g=gesture.value
@@ -166,10 +170,10 @@ function finish(e){
   if(!props.editable||g.invalid)return
   if(g.turn)turning.value=false
   if(g.retract||g.angle!=null)emit('edit',g.index,{yaw:g.retract?null:g.angle})
-  if(g.position){
+  else if(g.position){
     const [x,y]=props.projectBack(g.position)
     emit('edit',g.index,{x:+x.toFixed(3),y:+y.toFixed(3)})
-  }
+  }else if(g.reselect)emit('select',g.index)
 }
 </script>
 

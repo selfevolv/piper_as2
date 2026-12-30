@@ -5,12 +5,13 @@ import {useCaptureCloud} from './useCaptureCloud'
 import CaptureStage from './CaptureStage.vue'
 import CaptureSource from './CaptureSource.vue'
 import CaptureMotion from './CaptureMotion.vue'
+import RgbLive from './RgbLive.vue'
 import MapSave from '../../mapping/workspace/MapSave.vue'
 import {ref,shallowRef,shallowReactive,computed,inject,watch,onMounted,onBeforeUnmount,toRefs} from 'vue'
 import {sensorRequest,SvgIcon} from '../../app/workspace.js'
 import CumulativeCloud from '../../perception/cloud/CumulativeCloud.vue'
 import {voxelColors} from '../../shared/renderers/voxelLayer.js'
-import {collecting, useDevice} from '../../communication/device.js'
+import {collecting, useDevice} from '../../communication/device/device.js'
 
 const device=useDevice()
 const duration=ref(0),build=ref(true),cleanPreview=ref(true)
@@ -21,6 +22,16 @@ const frame=shallowRef(null)
 const standalone=inject('config').entry==='sensors'
 const bench=inject('bench',{env:'real'})
 const real=computed(()=>bench.env==='real')
+const archives=shallowRef([]),archiveError=ref('')
+async function listArchives(event){
+  if(event&&!event.target.open)return
+  archiveError.value=''
+  try{
+    const response=await fetch('/api/capture/livo')
+    if(!response.ok)throw Error()
+    archives.value=await response.json()
+  }catch{archiveError.value='无法读取本机真彩存档'}
+}
 const labels={offline:'未连接',idle:'就绪',starting:'正在启动',recording:'采集中',closing:'正在封包',
   processing:'机载建图中',recorded:'录制完成',ready:'等待点云回传',syncing:'点云回传中',retry:'点云回传暂停',synced:'点云已回传',failed:'采集异常'}
 const ui=shallowReactive({pending:'', task:{}, error:''})
@@ -65,13 +76,24 @@ let revision=0
 // Orin keeps reporting the last completed job. Only show results for jobs
 // observed in progress here. A start acknowledgement can still carry the old job.
 let currentJob
+let owner=''
+watch(()=>device.panel.identity,identity=>{
+  if(!identity)return
+  if(owner&&identity!==owner){
+    currentJob=undefined
+    ui.task={}
+  }
+  owner=identity
+},{immediate:true})
 function captureStatus(data){
-  const {phase,job,captureOptions,liveMapping,cleanupOptions,limit}=data
+  const {phase,job,captureOptions,liveMapping,cleanupOptions,limit,rgbMapping,manualStop,level}=data
+  if(phase==='offline'&&ui.task.rgbMapping)return {...ui.task,...data}
+  if(phase==='starting')data={phase,captureOptions,liveMapping,cleanupOptions,limit,rgbMapping,manualStop,level}
   if(phase==='starting'||phase==='idle')currentJob=undefined
   // Transfer alone can be an automatic re-sync of a historical map.
   if(job&&['recording','closing','processing'].includes(phase))currentJob=job
-  if(phase==='synced'&&(!job||job!==currentJob)){
-    return {phase:'idle',captureOptions,liveMapping,cleanupOptions,limit}
+  if(!data.rgb&&phase==='synced'&&(!job||job!==currentJob)){
+    return {phase:'idle',captureOptions,liveMapping,cleanupOptions,limit,rgbMapping,manualStop,level}
   }
   return data
 }
@@ -104,16 +126,16 @@ async function send(action){
     // acknowledgment and final sync. Never carry a snapshot into another job.
     const sameJob=ui.task.job&&ui.task.job===data.job
     if(action==='start'&&data.phase==='starting'){
-      const {captureOptions,liveMapping,cleanupOptions,limit}=ui.task
-      ui.task={...data,captureOptions,liveMapping,cleanupOptions,limit}
+      const {captureOptions,liveMapping,cleanupOptions,limit,rgbMapping,manualStop,level}=ui.task
+      ui.task={...data,captureOptions,liveMapping,cleanupOptions,limit,rgbMapping,manualStop,level}
     }else if((action==='stop'&&data.phase==='closing')||(action==='sync'&&data.phase==='ready'))ui.task={...ui.task,...data}
     else if(sameJob&&['closing','recorded','processing','ready','syncing','synced','retry'].includes(data.phase)){
-      const {preview,track,seconds,limit,duration,frames,imu}=ui.task
-      ui.task={preview,track:data.preview?data.track:track,seconds,limit,duration,frames,imu,...data}
+      const {preview,track,seconds,limit,duration,frames,imu,cameraFrames,rgb}=ui.task
+      ui.task={preview,track:data.preview?data.track:track,seconds,limit,duration,frames,imu,cameraFrames,rgb,...data}
     }else ui.task=data
   }catch(e){
     if(token!==revision)return
-    if(action==='status')ui.task={phase:'offline',error:e.message}
+    if(action==='status')ui.task=captureStatus({phase:'offline',error:e.message})
     else ui.error=e.message
   }finally{if(token===revision){ui.pending=''}}
 }
@@ -126,6 +148,15 @@ watch(()=>ui.task.phase==='recording',(recording,_,cleanup)=>{
 onBeforeUnmount(()=>{revision++})
 
 const {task}=toRefs(ui)
+// A rebuild has its own archive and counts. Keep the failed navigation job
+// intact so recording downloads and the next capture still use its real ID.
+watch(()=>task.value.phase==='failed'&&task.value.rgb&&task.value.job,job=>{
+  if(job)listArchives()
+})
+const rebuild=computed(()=>task.value.job&&['failed','offline'].includes(task.value.phase)
+  ?archives.value.find(item=>item.verified&&item.rebuiltFrom===task.value.job):null)
+const native=computed(()=>!!task.value.rgb||task.value.rgbMapping&&
+  (task.value.phase==='starting'||['idle','offline'].includes(task.value.phase)&&build.value))
 const result=shallowRef(null),cloud=shallowRef(null)
 const staticMap=computed(()=>result.value?.staticPoints&&result.value.pcd===task.value.id?result.value:null)
 const panes=ref([])
@@ -279,22 +310,34 @@ watch(()=>ui.task.preview?(ui.task.job??''):null,(job,_,cleanup)=>{
 <template>
 <section v-if="real" id="taskDesk">
   <CaptureStage :live="live" :message="message" @visibility-change="panes=$event" v-slot="{visible,toolbar}">
+    <RgbLive v-if="native" :key="rebuild?.job||task.job" :archive="rebuild?.job"
+      :task="task" :visible="visible" :toolbar="toolbar"/>
+    <template v-else>
     <CumulativeCloud :key="history?'odom':saved?.cameraInit===false?task.id:task.job" capture :paused="!visible" :toolbar="toolbar"
       :frame="display" :track="display?.track" :status="cloudStatus"/>
     <div v-if="!history&&!saved&&cellSize" class="cloudHeights">低处<i :style="{background:'linear-gradient(to right,'+voxelColors.join(',')+')'}"></i>高处</div>
     <span v-if="history" class="odomLabel" :title="cloudStatus">里程计累计</span>
     <div v-if="!display" class="cloudIdle" aria-hidden="true"><SvgIcon name="scan" :size="32"/></div>
+    </template>
   </CaptureStage>
   <aside>
     <div class="captureBody">
     <div class="captureTask" :data-phase="task.phase">
       <div class="ws-heading">
         <h2>{{ synced?'点云视图':completedJob?'采集结果':'采集设置' }}</h2>
-        <strong id="taskPhase" role="status" :class="{waiting:synced&&!display}">
-          {{ synced?cloudStatus:phaseLabel }}
+        <strong id="taskPhase" role="status" :class="{waiting:synced&&!native&&!display}">
+          {{ synced&&native?(task.rgbVerified?'建图完成':'导航地图已回传'):synced?cloudStatus:phaseLabel }}
         </strong>
       </div>
       <p v-if="note" id="taskNote" :class="{warning:ui.error||task.error||task.warning}" role="status" v-text="note"></p>
+      <div v-if="rebuild" class="captureNote">
+        <a :href="'./?rgb='+rebuild.job">查看重建真彩地图</a> · {{ rebuild.points.toLocaleString() }} 个原生点
+      </div>
+      <div v-else-if="task.rgb" class="captureNote">
+        <a v-if="task.rgbVerified" :href="'./?rgb='+task.job">查看真彩地图</a>
+        <span v-else>真彩已收 {{ task.rgbReceived||0 }} / {{ task.rgbFrames||0 }} 帧</span>
+        <span v-if="task.rgbPoints"> · {{ task.rgbPoints.toLocaleString() }} 个原生点</span>
+      </div>
         <p v-if="task.cameraClock" class="captureNote" title="相机时间加上该偏移量，得到雷达 IMU 时间">
           相机时间标定 · {{ task.cameraClock.initialized ? (task.cameraClock.offset_ns/1e6).toFixed(2)+' ms' : '等待运动初始化' }}
         </p>
@@ -303,7 +346,7 @@ watch(()=>ui.task.preview?(ui.task.job??''):null,(job,_,cleanup)=>{
       <template v-if="synced">
         <div class="resultTitle">
           <h3>本次建图</h3>
-          <a id="taskMap" :href="'./?replay=latest#map/'+(staticMap?.id||task.id)">查看点云</a>
+          <a id="taskMap" :href="'./?replay=latest#map/'+(staticMap?.id||task.id)">{{ native?'查看导航地图':'查看点云' }}</a>
         </div>
         <MapSave v-if="target" v-model="mapName" :saved="named" :busy="saving"
           :align-id="real&&target.phase==='ready'&&target.hasGrid!==false?target.id:undefined" @save="saveMap"/>
@@ -334,12 +377,26 @@ watch(()=>ui.task.preview?(ui.task.job??''):null,(job,_,cleanup)=>{
       </template>
       <component :is="completedJob?'details':'div'" :class="{captureDetail:completedJob}">
         <summary v-if="completedJob">下次采集设置</summary>
-        <CaptureSource v-model:duration="duration" v-model:build="build" :limit="task.limit" :live-mapping="task.liveMapping"
+        <CaptureSource v-model:duration="duration" v-model:build="build" :limit="task.limit" :manual-stop="task.manualStop" :live-mapping="task.liveMapping"
           v-model:clean-preview="cleanPreview" :cleanup-options="task.cleanupOptions"
           :locked="active||busy||saving||copying||!task.captureOptions"/>
       </component>
     </div>
     <CaptureMotion v-if="!standalone" :locked="active||busy||saving||copying" @changed="send('status')"/>
+    <details v-if="!standalone&&!active" class="captureDetail archiveList" @toggle="listArchives">
+      <summary>本机真彩地图</summary>
+      <p v-if="archiveError||!archives.length">{{ archiveError||'暂无真彩存档' }}</p>
+      <div v-for="item of archives" :key="item.job" class="rawResult">
+        <span :title="item.rebuiltFrom?'原始录包 '+item.rebuiltFrom:item.job">
+          {{ item.rebuiltFrom?'重建 · ':'' }}{{ new Date(item.updated*1000).toLocaleString() }}
+          <small>{{ item.frames }} 帧 · {{ item.points.toLocaleString() }} 点</small>
+        </span>
+        <a v-if="item.verified||item.incomplete&&item.frames" :href="'./?rgb='+item.job">
+          {{ item.verified?'打开':'查看未完整存档' }}
+        </a>
+        <span v-else>待续传</span>
+      </div>
+    </details>
     </div>
     <div class="taskActions" :data-phase="task.phase">
         <Button id="taskStart" :hidden="active||task.phase==='retry'||task.phase==='ready'" :disabled="!canStart" @click="send('start')"><ScanLine/>{{ liveMapping?'开始建图':'开始采集' }}</Button>
@@ -349,7 +406,8 @@ watch(()=>ui.task.preview?(ui.task.job??''):null,(job,_,cleanup)=>{
     </div>
   </aside>
   <div class="captureQuality" aria-label="采集时长与质量">
-    <span>时长 <b id="taskTime">{{ task.seconds==null?'—':Math.floor(task.seconds)+' / '+(task.duration||task.limit||120)+' s' }}</b></span>
+    <span>时长 <b id="taskTime">{{ task.seconds==null?'—':Math.floor(task.seconds)+(task.manualStop&&!task.duration?'':' / '+(task.duration||task.limit||120))+' s' }}</b></span>
+    <span v-if="task.cameraFrames!=null">相机 <b>{{ task.cameraFrames }} 帧</b></span>
     <span>点云帧数 <b id="taskFrames">{{ task.frames??'—' }}</b></span>
     <span>点云 <b>{{ rate('frames') }}</b></span>
     <span>IMU <b>{{ rate('imu') }}</b></span>
@@ -390,6 +448,7 @@ watch(()=>ui.task.preview?(ui.task.job??''):null,(job,_,cleanup)=>{
 .taskActions :is(#taskStart,#taskStop,#taskSync){min-height:40px;border-radius:9px}
 .captureQuality{font-size:13px}
 .captureDetail{padding:0;border-top:1px solid var(--edge)}
+.archiveList{margin:0 16px;font-size:13px}
 .captureDetail summary{color:var(--ink);cursor:pointer;line-height:34px;list-style:none;display:flex;align-items:center;justify-content:space-between}
 .captureDetail summary::after{content:"";width:6px;height:6px;border:solid var(--muted);border-width:0 1.5px 1.5px 0;transform:rotate(-45deg);margin-right:4px}
 .captureDetail[open] summary::after{transform:rotate(45deg)}

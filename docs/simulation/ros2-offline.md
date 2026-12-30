@@ -1,17 +1,17 @@
 # ROS 2 离线定位与路径实验
 
-从 Windows 仓库根目录执行。工作台与独立导航页共用专用 WSL2 发行版 `AS2-ROS2`，无需切换默认 Ubuntu。Ubuntu 24.04 x86-64、[RoboStack](https://robostack.github.io/GettingStarted.html) Lyrical 和 MuJoCo 保存在 `D:\EmbodiedAI\WSL\AS2-ROS2\ext4.vhdx`，与 Windows Python 和机载系统分开。
+从 Windows 仓库根目录执行。工作台与独立导航页共用专用 WSL2 发行版 `AS2-ROS2`，无需切换默认 Ubuntu。Ubuntu 24.04 x86-64、[RoboStack](https://robostack.github.io/GettingStarted.html) Lyrical 和 MuJoCo 保存在该发行版的虚拟磁盘中，与 Windows Python 和机载系统分开。
 
 ## 安装和复现
 
-本机已完成部署。日常直接在[自主导航](http://127.0.0.1:8765/simulation#nav)选择单点导航或多点巡检。网页使用 [Lyrical](#lyrical-双站巡检)，可用 `--lyrical check` 检查环境。请勿注销此发行版，注销会移除虚拟磁盘中的环境。
+已有 `AS2-ROS2` 的电脑可直接在[自主导航](http://127.0.0.1:8765/simulation#nav)选择单点导航或多点巡检。网页使用 [Lyrical](#lyrical-双站巡检)，可用 `--lyrical check` 检查环境。请勿注销此发行版，注销会移除虚拟磁盘中的环境。
 
 ### 新电脑首次部署
 
-先启用 WSL2，建议 D 盘至少留出 12 GiB。下面使用 [Ubuntu 24.04 WSL 镜像校验值](https://cloud-images.ubuntu.com/wsl/releases/24.04/20240423/SHA256SUMS) 和 [WSL 导入命令](https://learn.microsoft.com/en-us/windows/wsl/use-custom-distro)。仅适用于没有同名实例的新机器。
+先启用 WSL2。示例将虚拟磁盘放在仓库上一级的 `WSL\AS2-ROS2` 目录，可按需调整 `$target`，建议目标磁盘至少留出 12 GiB。下面使用 [Ubuntu 24.04 WSL 镜像校验值](https://cloud-images.ubuntu.com/wsl/releases/24.04/20240423/SHA256SUMS) 和 [WSL 导入命令](https://learn.microsoft.com/en-us/windows/wsl/use-custom-distro)。仅适用于没有同名实例的新机器。
 
 ```powershell
-$target = 'D:\EmbodiedAI\WSL\AS2-ROS2'
+$target = Join-Path (Split-Path -Parent $PWD.Path) 'WSL\AS2-ROS2'
 $image = "$PWD\.cache\ros-lab\noble-amd64.tar.gz"
 $distros = wsl.exe -l -q | ForEach-Object { ($_ -replace '\x00','').Trim() }
 if ($distros -contains 'AS2-ROS2' -or (Test-Path -LiteralPath $target)) { throw '实例或目录已存在，请先检查' }

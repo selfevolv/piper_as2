@@ -7,7 +7,7 @@ import SimulationTabs from './SimulationTabs.vue'
 import {computed, shallowRef, ref, watch, onMounted, onBeforeUnmount, useTemplateRef} from 'vue'
 import JointTable from '../../shared/components/JointTable.vue'
 import {SvgIcon} from '../../app/workspace.js'
-import PiperPanel from '../../shared/components/PiperPanel.vue'
+import PiperPanel from './PiperPanel.vue'
 import TwinPanel from '../../shared/components/TwinPanel.vue'
 
 const arm=useTemplateRef('arm')

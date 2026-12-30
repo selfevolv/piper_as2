@@ -1,5 +1,7 @@
 """Feed time-matched FAST-LIO body scans to the shared planar RTAB-Map worker."""
+import base64
 import json
+import zlib
 import math
 import numpy as np
 from scipy.spatial.transform import Rotation
@@ -63,7 +65,7 @@ class RegisteredSurvey:
     def __init__(self, camera=None):
         mount = mounting()
         self.level = mount[:3,:3]
-        self.graph = RtabSurvey(float(mount[2,3]), camera=camera)
+        self.graph = RtabSurvey(float(mount[2,3]), camera=camera, native_grid=True)
         self.pending = {}
         self.paired = []
         self.compensate = camera is not None and camera.clock is not None
@@ -77,9 +79,20 @@ class RegisteredSurvey:
         if pair[0] is None or pair[1] is None:
             return
         row, points = self.pending.pop(stamp)
+        self.collect_pair(row, points)
+
+    def collect_pose(self, row):
+        """Keep the trajectory sample even when a lidar sweep is still open."""
+        stamp = row[0]
         if self.paired and self.paired[-1]>=stamp:
             raise ValueError("Out-of-order FAST-LIO pair")
         self.paired.append(stamp)
+
+    def collect_pair(self, row, points, *, image=None):
+        """Ingest a complete observation. A rectified image shares this exact pose."""
+        if image is not None and (self.compensate or self.graph.mem.camera is None):
+            raise ValueError("Synchronized images require a frame-aligned camera")
+        self.collect_pose(row)
         if self.compensate:
             # Keep one future pose for a frame exposed after the scan.
             if self.buffered is not None:
@@ -87,9 +100,9 @@ class RegisteredSurvey:
                 self.previous = self.buffered[0]
             self.buffered = row, points
         else:
-            self.add(row, points)
+            self.add(row, points, image=image)
 
-    def add(self, row, points, following=None):
+    def add(self, row, points, following=None, *, image=None):
         stamp = row[0]
         x,y,_ = self.level @ row[1:4]
         body = self.level @ Rotation.from_quat(row[4:]).as_matrix()
@@ -97,7 +110,7 @@ class RegisteredSurvey:
         base = body @ self.level.T
         yaw = math.atan2(base[1,0],base[0,0])
         tilt = Rotation.from_rotvec([0,0,-yaw]).as_matrix() @ body
-        view = tilt
+        view = tilt if image is None else (tilt, image)
         if self.compensate:
             view = (tilt, tuple(p for p in (self.previous, row, following) if p is not None))
         self.graph.add(stamp,(x,y,yaw),points @ tilt.T, view)
@@ -111,7 +124,10 @@ class RegisteredSurvey:
         points = self.graph.finish(output, progress)
         degrees, rotation = export_grid(output, self.graph)
         self.alignment = dict(rotationDegrees=degrees, levelFromCameraInit=self.level.tolist(),
-                              grid="map.yaml", resolution=RESOLUTION)
+                              grid="map.yaml", resolution=RESOLUTION, lidarHeight=self.graph.mem.mapping)
+        # Bind the two exact exported files to the same checksum-verified transfer as the poses.
+        self.native_grid = dict(yaml=(output/"map.yaml").read_text(encoding="ascii"),
+                                pgm=base64.b64encode(zlib.compress((output/"map.pgm").read_bytes())).decode("ascii"))
         # Keep the original camera_init contract for the PCD and every trajectory stamp.
         # Interpolate the optimized planar correction between retained keyframes.
         keys = self.graph.stamps

@@ -1,0 +1,154 @@
+--- a/include/preprocess.h
++++ b/include/preprocess.h
+@@ -163,2 +163,4 @@
+   PointCloudXYZI pl_full, pl_corn, pl_surf;
++  std::vector<uint64_t> point_times_ns;
++  ros::Duration point_time_offset;
+   PointCloudXYZI pl_buff[128]; // maximum 128 line lidar
+--- a/include/LIVMapper.h
++++ b/include/LIVMapper.h
+@@ -18,2 +18,3 @@
+ #include "preprocess.h"
++#include "exposure.hpp"
+ #include <cv_bridge/cv_bridge.h>
+@@ -124,3 +125,4 @@
+   deque<cv::Mat> img_buffer;
+-  deque<double> img_time_buffer;
++  deque<ros::Time> img_time_buffer;
++  ExposureBuffer returns_ns;
+   vector<pointWithVar> _pv_list;
+--- a/src/preprocess.cpp
++++ b/src/preprocess.cpp
+@@ -519,6 +519,7 @@
+   pcl::fromROSMsg(*msg, pl_orig);
+   int plsize = pl_orig.points.size();
+   pl_surf.reserve(plsize);
+
+-  double time_head = pl_orig.points[0].timestamp;
++  point_times_ns.clear();
++  point_times_ns.reserve(plsize);
+   for (int i = 0; i < plsize; i++)
+@@ -534,4 +535,4 @@
+     added_pt.intensity = static_cast<float>(pl_orig.points[i].intensity) / 255.0f;
+-    added_pt.curvature = (pl_orig.points[i].timestamp - time_head) * 1000.f;
++    added_pt.curvature = 0; // set relative to the preceding exposure in sync_packages
+
+     if (i % point_filter_num == 0)
+@@ -541,4 +542,3 @@
+         pl_surf.points.push_back(added_pt);
+-        // printf("time mode: %d time: %d \n", given_offset_time,
+-        // pl_orig.points[i].t);
++        point_times_ns.push_back((ros::Time(pl_orig.points[i].timestamp) + point_time_offset).toNSec());
+       }
+@@ -546,12 +546,4 @@
+   }
+
+-  // define a lambda function for the comparison
+-  auto comparePoints = [](const PointType& a, const PointType& b) -> bool
+-  {
+-    return a.curvature < b.curvature;
+-  };
+-
+-  // sort the points using the comparison function
+-  std::sort(pl_surf.points.begin(), pl_surf.points.end(), comparePoints);
+-
++  // ExposureBuffer validates order without permuting equal-time returns.
+   // cout << GREEN << "pl_surf.points[0].timestamp: " << pl_surf.points[0].curvature << RESET << endl;
+--- a/src/LIVMapper.cpp
++++ b/src/LIVMapper.cpp
+@@ -75,2 +75,3 @@
+   nh.param<double>("time_offset/lidar_time_offset", lidar_time_offset, 0.0);
++  p_pre->point_time_offset = ros::Duration(lidar_time_offset);
+   nh.param<bool>("uav/imu_rate_odom", imu_prop_enable, false);
+@@ -716,3 +717,5 @@
+   PointCloudXYZI::Ptr ptr(new PointCloudXYZI());
+   p_pre->process(msg, ptr);
++  returns_ns.append(std::move(p_pre->point_times_ns),
++                    (msg->header.stamp + p_pre->point_time_offset).toNSec());
+   lid_raw_data_buffer.push_back(ptr);
+@@ -871,3 +874,3 @@
+   img_buffer.push_back(img_cur);
+-  img_time_buffer.push_back(img_time_correct);
++  img_time_buffer.push_back(msg->header.stamp + ros::Duration(img_time_offset + exposure_time_init));
+
+@@ -952,3 +955,4 @@
+       // printf("!!! meas.lio_vio_flg: %d \n", meas.lio_vio_flg);
+-      double img_capture_time = img_time_buffer.front() + exposure_time_init;
++      const ros::Time exposure = img_time_buffer.front();
++      double img_capture_time = exposure.toSec();
+       /*** has img topic, but img topic timestamp larger than lidar end time,
+@@ -960,4 +964,3 @@
+       // meas.last_lio_update_time);
+
+-      double lid_newest_time = lid_header_time_buffer.back() + lid_raw_data_buffer.back()->points.back().curvature / double(1000);
+       double imu_newest_time = imu_buffer.back()->header.stamp.toSec();
+@@ -971,10 +974,7 @@
+       }
+
+-      if (img_capture_time > lid_newest_time || img_capture_time > imu_newest_time)
+-      {
+-        // ROS_ERROR("lost first camera frame");
+-        // printf("img_capture_time, lid_newest_time, imu_newest_time: %lf , %lf
+-        // , %lf \n", img_capture_time, lid_newest_time, imu_newest_time);
+-        return false;
++      if (exposure.toNSec() > returns_ns.latest() || img_capture_time > imu_newest_time)
++      {
++        return false;
+       }
+
+@@ -999,37 +999,5 @@
+       sig_buffer.notify_all();
+
+-      *(meas.pcl_proc_cur) = *(meas.pcl_proc_next);
+-      PointCloudXYZI().swap(*meas.pcl_proc_next);
+-
+-      int lid_frame_num = lid_raw_data_buffer.size();
+-      int max_size = meas.pcl_proc_cur->size() + 24000 * lid_frame_num;
+-      meas.pcl_proc_cur->reserve(max_size);
+-      meas.pcl_proc_next->reserve(max_size);
+-      // deque<PointCloudXYZI::Ptr> lidar_buffer_tmp;
+-
+-      while (!lid_raw_data_buffer.empty())
+-      {
+-        if (lid_header_time_buffer.front() > img_capture_time) break;
+-        auto pcl(lid_raw_data_buffer.front()->points);
+-        double frame_header_time(lid_header_time_buffer.front());
+-        float max_offs_time_ms = (m.lio_time - frame_header_time) * 1000.0f;
+-
+-        for (int i = 0; i < pcl.size(); i++)
+-        {
+-          auto pt = pcl[i];
+-          if (pcl[i].curvature < max_offs_time_ms)
+-          {
+-            pt.curvature += (frame_header_time - meas.last_lio_update_time) * 1000.0f;
+-            meas.pcl_proc_cur->points.push_back(pt);
+-          }
+-          else
+-          {
+-            pt.curvature += (frame_header_time - m.lio_time) * 1000.0f;
+-            meas.pcl_proc_next->points.push_back(pt);
+-          }
+-        }
+-        lid_raw_data_buffer.pop_front();
+-        lid_header_time_buffer.pop_front();
+-      }
++      returns_ns.take(exposure.toNSec(), lid_raw_data_buffer, lid_header_time_buffer, *meas.pcl_proc_cur);
+
+       meas.measures.push_back(m);
+@@ -1046,3 +1014,3 @@
+     {
+-      double img_capture_time = img_time_buffer.front() + exposure_time_init;
++      double img_capture_time = img_time_buffer.front().toSec();
+       meas.lio_vio_flg = VIO;
+--- a/src/IMU_Processing.cpp
++++ b/src/IMU_Processing.cpp
+@@ -556,6 +556,7 @@
+   if (imu_need_init)
+   {
+-    double pcl_end_time = lidar_meas.lio_vio_flg == LIO ? meas.lio_time : meas.vio_time;
+-    // lidar_meas.last_lio_update_time = pcl_end_time;
++    // Initialization also consumes a slice. Start the next one at its boundary.
++    if (lidar_meas.lio_vio_flg == LIO)
++      last_prop_end_time = lidar_meas.last_lio_update_time = meas.lio_time;
+
+     if (meas.imu.empty()) { return; };

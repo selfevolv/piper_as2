@@ -893,7 +893,7 @@ class LiveControl(Control):
 
 
 class LiveSession(Session):
-    control = slam = capture_grid = navigation = None
+    control = slam = capture_grid = navigation = rgb_tunnel = None
 
     def navigation_action(self, command, *, tab=None, follow=False):
         from navigation.mission.navigation_live import MOTION_COMMANDS, NavigationSession
@@ -924,7 +924,10 @@ class LiveSession(Session):
             if not self.control or not self.conn or not self.conn.is_connected:
                 return dict(phase="offline", error="请先在工作台顶部连接 AS2")
             if not self.slam:
-                self.slam = SlamSession(self.conn, self.control.motion_busy, capture_grid=self.capture_grid)
+                control = self.control
+                self.slam = SlamSession(self.conn, control.motion_busy, capture_grid=self.capture_grid,
+                                        rgb_tunnel=self.rgb_tunnel,
+                                        stop_pending=lambda: control._stop_required)
             return self.slam.action(action, duration=duration, build=build, cleanPreview=cleanPreview)
 
     def attach(self, conn):

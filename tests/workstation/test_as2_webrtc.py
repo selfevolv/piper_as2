@@ -15,6 +15,37 @@ with webrtc_imports():
 
 
 class LocalConnectionTests(LoopbackCase):
+    def test_binary_uslam_headers_preserve_original_points(self):
+        import struct
+        from communication.webrtc.browser_driver import BrowserChannel
+
+        channel = BrowserChannel(lambda text: None)
+        stamp = (123456789).to_bytes(8, "little")
+        topic = "rt/uslam/frontend/cloud_world_ds"
+        header = json.dumps(dict(type="msg", topic=topic, data={})).encode()
+        body = bytes(range(256))
+        for prefix in (struct.pack("<HH", len(header), 0), struct.pack("<III", 2, len(header), 0)):
+            packet = browser_rtc.packet_data(stamp + prefix + header + body, channel)
+            self.assertEqual(packet["time"], 123456789)
+            self.assertEqual(packet["frames"][0]["topic"], topic)
+            self.assertEqual(packet["frames"][0]["data"]["data"], body)
+            with self.assertRaises(lan.InputError):
+                browser_rtc.packet_data(stamp + prefix + header[:-1], channel)
+
+    def test_readdress_preserves_paired_key_and_matching_cbf_only(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.object(as2_config, "ENV_FILE", Path(tmp)/".env"):
+            env = as2_config.ENV_FILE
+            key = "a"*32
+            for cbf in ("192.168.1.20", "192.168.1.99"):
+                env.write_text(f"UNITREE_ROBOT_IP=192.168.1.20\nUNITREE_AES_KEY={key}\nAS2_MANUAL_CBF_IP={cbf}", encoding="utf-8-sig")
+                as2_config.update_address("192.168.1.20", "192.168.1.37", "192.168.1.8")
+                self.assertEqual(as2_config.local_device(), ("192.168.1.37", key))
+                self.assertEqual(as2_config.manual_cbf_ip(), "192.168.1.37" if cbf.endswith(".20") else cbf)
+                self.assertEqual(as2_config.lan_source(), "192.168.1.8")
+                with self.assertRaises(ValueError):
+                    as2_config.update_address("192.168.1.20", "192.168.1.38", "")
+
+
     def test_wired_discovery_only_lists_local_quadrupeds_with_unitree_signaling(self):
         self.serve(rtc.LocalServer(0, rtc.connection_routes()))
         interface = IPv4Interface("10.2.0.9/24")

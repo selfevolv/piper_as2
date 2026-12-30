@@ -304,11 +304,10 @@ class OnboardTests(unittest.TestCase):
         def send(topic, cmd):
             self.assertEqual(session.action('status')['phase'],'recording')
             adapter.command(cmd)
-            for _ in range(6):
-                adapter.tick()
         conn.publish.side_effect = send
+        # Cross multiple request windows, including a short final fragment.
         raw = (b'<PCL-OCT-COMPRESSED>' + bytes(4) + b'\x01\x01\x00' +
-               (86692).to_bytes(8, 'little')).ljust(6*6144-1, b'\0')
+               (86692).to_bytes(8, 'little')).ljust(2*board.WINDOW*board.BLOCK+7, b'\0')
         sha = hashlib.sha256(raw).hexdigest()
         with patch.object(adapter,'state',side_effect=lambda:dict(job=job, phase='recording')), \
                 patch.object(board.profile_as2,'snapshot',return_value=(sha,raw)):
@@ -317,7 +316,10 @@ class OnboardTests(unittest.TestCase):
             session.preview(session.last[1])
             self.assertNotIn('preview',session.action('status'))
             adapter.report(True)
+            conn.publish.reset_mock()
             session.preview(session.last[1])
+            self.assertEqual([int(call.args[1].split('/')[-1]) for call in conn.publish.call_args_list],
+                             [0, board.WINDOW, 2*board.WINDOW])
             self.assertEqual(session.last[1]['preview']['points'], 86692)
             self.assertEqual(session.action('status')['preview'],'pcl:'+base64.b64encode(raw).decode())
             job = 'record-ffffffffffff'
@@ -358,9 +360,10 @@ class OnboardTests(unittest.TestCase):
             transfer = MapTransfer(meta)
             transfer.receive(sent[1])
             def retry(cmd):
+                sent.clear()
                 server.command('as2map/' + cmd)
-                server.tick()
-                transfer.receive(sent[-1])
+                for message in reversed(sent):
+                    transfer.receive(message)
 
             partial = root / 'map.part'
             with self.assertRaises(TimeoutError):
@@ -376,10 +379,10 @@ class OnboardTests(unittest.TestCase):
             session = client.__new__(client)
             session.folder = root/'local'
             def deliver(command):
+                sent.clear()
                 server.command('as2map/'+command)
-                while server.block is not None:
-                    server.tick()
-                    session.transfer.receive(sent[-1])
+                for message in sent:
+                    session.transfer.receive(message)
             session.send = deliver
             session.sync(meta)
             track = session.folder/(session.saved+'.poses.json')

@@ -14,6 +14,7 @@ import ResourceDialog from './ResourceDialog.vue'
 const Storage=defineAsyncComponent(()=>import('./Storage.vue'))
 const dashboard=inject('config').entry==='dashboard'
 const TaskDesk=defineAsyncComponent(()=>import('../capture/TaskDesk.vue'))
+const RgbReplay=defineAsyncComponent(()=>import('../capture/RgbReplay.vue'))
 const Playback=defineAsyncComponent(()=>import('../replay/Playback.vue'))
 const Mapping=defineAsyncComponent(()=>import('../../mapping/workspace/Mapping.vue'))
 const PatrolLibrary=defineAsyncComponent(()=>import('./PatrolLibrary.vue'))
@@ -84,7 +85,8 @@ useEventListener(document,'keydown',event=>{
 </script>
 
 <template>
-<TaskDesk v-if="!requested"/>
+<RgbReplay v-if="!requested&&dashboard&&route.query.rgb" :key="route.query.rgb" :name="route.query.rgb"/>
+<TaskDesk v-else-if="!requested"/>
 <template v-else>
   <Teleport to="#pageActions" defer>
     <div id="resourceHeader" v-if="!map">

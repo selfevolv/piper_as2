@@ -13,13 +13,18 @@ function heightRange(xyz,step){
   return low<high?[low,high]:[low-step/2,high+step/2]
 }
 
-export function voxelLayer(scene){
+export function voxelLayer(scene,sight){
   const geometry=new T.InstancedBufferGeometry().copy(new T.BoxGeometry())
   const cellSize={value:0},heights={value:new T.Vector2()},ceiling={value:Infinity}
   const material=new T.ShaderMaterial({
-    uniforms:{useRGB:{value:false},cellSize,heights,ceiling,ramp:{value:voxelColors.map(c=>new T.Color(c))}},
+    defines:sight?{CLEAR_SIGHT:1}:{},
+    uniforms:{...(sight?{observer:{value:sight.eye},focus:{value:sight.target}}:{}),
+      useRGB:{value:false},cellSize,heights,ceiling,ramp:{value:voxelColors.map(c=>new T.Color(c))}},
     vertexShader:`
       attribute vec3 cellCenter, cellRGB;
+      #ifdef CLEAR_SIGHT
+        uniform vec3 observer, focus;
+      #endif
       uniform bool useRGB;
       uniform float cellSize, ceiling;
       uniform vec2 heights;
@@ -29,13 +34,26 @@ export function voxelLayer(scene){
       void main(){
         // Slice by whole cells so the top of the last visible layer stays closed.
         if(cellCenter.z>ceiling){gl_Position=vec4(0.,0.,2.,1.);return;}
+        #ifdef CLEAR_SIGHT
+          // Cut foreground occluders only, using the same sightline in both
+          // eyes. Keep the floor, the far side and all underlying samples.
+          vec3 axis=observer-focus;
+          vec3 offset=cellCenter-focus;
+          float t=dot(offset,axis)/dot(axis,axis);
+          vec3 side=offset-axis*t;
+          if(offset.z>-.17 && t>0. && t<1. && dot(side,side)<.36){
+            gl_Position=vec4(0.,0.,2.,1.);
+            return;
+          }
+        #endif
         vec3 p=cellCenter+position*cellSize;
         gl_Position=projectionMatrix*modelViewMatrix*vec4(p,1.);
         faceUV=uv;
         float h=7.*clamp((cellCenter.z-heights.x)/(heights.y-heights.x),0.,1.);
         int i=min(6,int(h));
         float light=.86+dot(normal,vec3(-.11,-.06,.145));
-        vec3 base=useRGB?cellRGB:mix(ramp[i],ramp[i+1],h-float(i));
+        // Negative red marks a missing projection. Black is a valid camera sample.
+        vec3 base=(useRGB && cellRGB.r>=0.) ? cellRGB : mix(ramp[i],ramp[i+1],h-float(i));
         tint=base*light*light;
       }`,
     fragmentShader:`
@@ -88,9 +106,12 @@ export function voxelLayer(scene){
       let colors=geometry.getAttribute('cellRGB')
       if(!colors){
         colors=new T.InstancedBufferAttribute(new Float32Array(centers.array.length),3)
+        colors.setUsage(T.DynamicDrawUsage)
         geometry.setAttribute('cellRGB',colors)
       }
       colors.array.set(rgb)
+      colors.clearUpdateRanges()
+      colors.addUpdateRange(0,rgb.length)
       colors.needsUpdate=true
     }
   }

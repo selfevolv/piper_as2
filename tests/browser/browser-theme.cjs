@@ -6,6 +6,7 @@ offlineBrowser({port:process.argv[2] || 8780, allow:method=>method==='GET'}, asy
   await page.route('**/sensors/slam',r=>r.fulfill({json:{phase:'idle'}}))
   await page.route('**/api/navigation/state',r=>r.fulfill({json:{connected:false,phase:'offline'}}))
   await page.route('**/sensors/maps/list',r=>r.fulfill({json:[]}))
+  await page.route('**/api/storage/scan/local',r=>r.fulfill({json:{free:500,total:1000,rows:[],details:{},groups:{}}}))
   const settings=page.getByRole('dialog',{name:'系统设置'})
   const mode=name=>settings.getByRole('button',{name,exact:true})
   async function checkTheme(dark){
@@ -23,9 +24,10 @@ offlineBrowser({port:process.argv[2] || 8780, allow:method=>method==='GET'}, asy
   await mode('深色').click()
   await checkTheme(true)
   await settings.getByRole('button',{name:'关闭',exact:true}).click()
-  for(const name of ['操作','采集建图','自主导航','数据管理']){
-    await page.locator('.rail').getByRole('link',{name,exact:true}).click()
-    await page.locator('.rail [aria-current=page]').filter({hasText:name}).waitFor()
+  for(const key of ['operate','collect','map','replay']){
+    const link=`.rail a[data-page="${key}"]`
+    await page.locator(link).click()
+    await page.locator(link+'[aria-current="page"]').waitFor()
     await checkTheme(true)
   }
 })

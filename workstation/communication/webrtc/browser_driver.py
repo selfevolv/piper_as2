@@ -10,6 +10,9 @@ from unitree_webrtc_connect.webrtc_datachannel import WebRTCDataChannel
 from unitree_webrtc_sdk import RobotConnection
 from unitree_webrtc_sdk.as2.sport.sport_api import SPORT_API_ID_MOVE, SPORT_API_ID_STOPMOVE
 from unitree_webrtc_sdk.core import runtime
+from scripts.data import storage_wire
+from scripts.data.ssh_kcp import WINDOW
+from communication.webrtc.topics import USLAM_COMMAND
 
 
 class BrowserChannel(WebRTCDataChannel):
@@ -37,6 +40,7 @@ class BrowserConnection(RobotConnection):
         self._loop = runtime.background_loop()
         self._dc = BrowserChannel(self._send)
         self._outbox = []
+        self._bulk = []
         self.subscriptions = {}
         self.wireless_frame = None
         self._move = None
@@ -50,6 +54,11 @@ class BrowserConnection(RobotConnection):
 
     def _send(self, message):
         frame = json.loads(message)
+        if (frame["topic"] == USLAM_COMMAND and isinstance(frame.get("data"), str)
+                and frame["data"].startswith(storage_wire.SSH_UP)):
+            if len(self._bulk) < WINDOW:
+                self._bulk.append(frame)
+            return
         if frame["topic"] == "rt/api/sport/request":
             api = frame["data"]["header"]["identity"]["api_id"]
             if api == SPORT_API_ID_MOVE:
@@ -87,7 +96,10 @@ class BrowserConnection(RobotConnection):
             pending.append(move)
         if self.wireless_frame and (frame := self.wireless_frame()):
             pending.append((now, frame))
-        return [frame for _, frame in pending] if self.is_connected else []
+        # Control and stop are drained first. Stale/unaccepted bulk datagrams
+        # are retransmitted by KCP, never put on the control expiry queue.
+        bulk, self._bulk = self._bulk, []
+        return [frame for _, frame in pending] + bulk if self.is_connected else []
 
     def close(self):
         if self.is_connected:
@@ -98,6 +110,7 @@ class BrowserConnection(RobotConnection):
         # Finish behind already scheduled SDK unsubscribes, never replay queued commands.
         self._dc.channel.readyState = "closed"
         self._outbox.clear()
+        self._bulk.clear()
         self.wireless_frame = None
         self._move = None
         pub = self._dc.pub_sub

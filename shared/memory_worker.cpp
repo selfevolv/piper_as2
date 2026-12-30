@@ -93,12 +93,13 @@ int main(int argc, char **argv) {
         config["Grid/CellSize"] = "0.05";
         const char * profile = std::getenv("AS2_RTAB_NATIVE_GRID");
         if (profile && std::string(profile) == "1") {
-            // Sensor-relative input, ground-relative grid. Keep RTAB-Map's
-            // segmentation, noise, range and ray tracing defaults.
+            // Segment each scan relative to the floor. Clear the footprint
+            // only when assembling the grid from graph poses (preview and export).
             ParametersMap params{
                 {"Grid/Sensor","0"}, {"Grid/3D","false"},
                 {"Grid/CellSize",config.at("Grid/CellSize")}, {"Grid/MaxObstacleHeight","0.62"}
             };
+            config["GridGlobal/FootprintRadius"] = "0.075";
             native = std::make_unique<LocalGridMaker>(params);
         }
     }
@@ -132,6 +133,9 @@ int main(int argc, char **argv) {
     std::ofstream log(argv[2]);
     log.exceptions(std::ios::badbit | std::ios::failbit);
     log << "previous " << previous << std::endl;
+    const char * session = std::getenv("AS2_RTAB_SESSION_GRID");
+    const bool sessionOnly = session && std::string(session) == "1";
+    std::map<int,Transform> current;
     double h[5], stamp = 0;
     while (std::cin.read(reinterpret_cast<char*>(h), sizeof(h))) {
         for (double value : h) if (!std::isfinite(value)) return 3;
@@ -160,6 +164,7 @@ int main(int argc, char **argv) {
         if (!slam.process(frame, Transform(h[1], h[2], h[3]), .001f, .0001f)) return 6;
         if (mapping) {
             int id = slam.getLastLocationId();
+            if (sessionOnly) current.emplace(id, Transform());
             addLayer(cache, id, scan);
             if (joined && (id == 1 || id%4 == 0)) snapshot(grid, slam.getLocalOptimizedPoses(), dir);
         }
@@ -210,6 +215,10 @@ int main(int argc, char **argv) {
         std::map<int,Transform> poses;
         std::multimap<int,Link> links;
         slam.getGraph(poses, links, true, true);
+        if (sessionOnly) {
+            for (auto & [id, pose] : current) pose = poses.at(id);
+            poses.swap(current);
+        }
         if (poses.empty()) return 8;
         std::ofstream out(dir/"xyz.bin", std::ios::binary);
         out.exceptions(std::ios::failbit | std::ios::badbit);
@@ -225,7 +234,8 @@ int main(int argc, char **argv) {
             s.sensorData().uncompressData();
             const LaserScan & raw = s.sensorData().laserScanRaw();
             if (raw.empty()) return 9;
-            addLayer(finalCache, id, raw.data());
+            // A graph correction changes the pose, not the local scan grid.
+            if (!native || !cache.shareTo(id, finalCache)) addLayer(finalCache, id, raw.data());
             auto aligned = util3d::transformLaserScan(raw, p);
             const auto & points = aligned.data();
             if (points.type()!=CV_32FC3 || !points.isContinuous()) return 10;
@@ -244,7 +254,9 @@ int main(int argc, char **argv) {
         if (!std::isfinite(extent) || extent>200) return 11;
         config["GridGlobal/MinSize"] = std::to_string((2*std::ceil(extent/.05)+5)*.05);
         OccupancyGrid output(&finalCache, config);
+        fs::remove(dir/"grid.bin"); // Never mistake the last preview for the final graph.
         snapshot(output, poses, dir);
+        if (!fs::exists(dir/"grid.bin")) return 13;
         log << "export " << poses.size() << ' ' << links.size() << std::endl;
     }
     slam.close();

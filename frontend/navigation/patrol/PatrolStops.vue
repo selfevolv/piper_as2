@@ -2,6 +2,7 @@
 import {computed,nextTick,onBeforeUnmount,ref,useTemplateRef,watch} from 'vue'
 import {actions as actionNames} from './patrol.js'
 import {useEventListener} from '@vueuse/core'
+import {selectionKeysActive} from './useSelectionKeys.js'
 
 const props=defineProps({
   points:{type:Array,required:true}, locked:Boolean, single:Boolean,
@@ -117,10 +118,19 @@ function drop(e){
 function select(e,i){
   if(e.detail&&suppressClick)return
   if(props.batch&&(props.batch.ids||e.shiftKey))props.batch.toggle(i)
+  else if(!props.single&&selected.value===i)clearSelection()
   else selected.value=i
 }
+function clearSelection(){
+  selected.value=-1
+  emit('highlight',-1)
+}
 useEventListener(window,'blur',cancel)
-useEventListener(window,'keydown',e=>{if(e.key==='Escape')cancel()})
+useEventListener(window,'keydown',e=>{
+  if(e.key!=='Escape')return
+  cancel()
+  if(!props.single&&!props.locked&&selectionKeysActive(list,e))clearSelection()
+})
 onBeforeUnmount(cancel)
 watch([()=>props.points,()=>props.locked,()=>props.single],()=>{cancel();closeMenu()})
 watch(selected,i=>list.value?.children[i]?.scrollIntoView({block:'nearest'}),{flush:'post'})

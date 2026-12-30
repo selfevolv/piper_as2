@@ -63,6 +63,7 @@ def validate(streams, idx, key, kind, raw):
             if not all(map(math.isfinite,(v.x,v.y,v.z))):
                 raise ValueError('invalid IMU')
     rows.append((stamp,key,idx,end))
+    return msg
 
 
 def imu_covers(scan, imu):
@@ -159,17 +160,26 @@ def run_lio(node, feed, bag, scans, snapshot):
 
 def finish(output, poses, scans, bag, survey, progress):
     pcd = output / 'fastlio.pcd'
-    pcd.rename(output/'fastlio-original.pcd')
+    # FAST-LIVO2 retains the original sweeps and rgb.bag instead of writing
+    # an intermediate FAST-LIO PCD. Both use the same RTAB-Map export.
+    native = (output/'result/complete').is_file()
+    original = poses
+    if not native:
+        pcd.rename(output/'fastlio-original.pcd')
     poses = survey.finish(output, poses, progress)
     result=dict(odom=len(poses),last_xyz=poses[-1][1:4],calibrated=False,
                 output=str(output), scans=scans)
     result.update(algorithm=survey.graph.algorithm,cleanup=survey.graph.cleanup)
     result["alignment"] = survey.alignment
+    if native:
+        # Join native and optimized poses by exposure stamp. RTAB corrections
+        # must never be baked into the independently archived camera_init RGB.
+        result["nativeRgb"] = dict(job=bag, frame="camera_init", poses=original)
     if survey.graph.mem.camera:
         camera = survey.graph.mem.camera
         result["visual"] = dict(calibration=camera.doc, stats=survey.graph.mem.stats, clock=camera.clock)
         if camera.doc.get("calibrate_camera"):
             result["visual"]["initial"] = camera.initial
-    (output/'poses.json').write_text(json.dumps(dict(**result,job=bag,poses=poses)))
+    (output/'poses.json').write_text(json.dumps(dict(**result,job=bag,poses=poses,rtabGrid=survey.native_grid)))
     print(json.dumps(result),flush=True)
     return result

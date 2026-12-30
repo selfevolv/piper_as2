@@ -60,14 +60,17 @@ export function cloudPass(renderer,scene){
       }`
   })
   const quad=new FullScreenQuad(post)
-  function draw(camera,enhanced){
-    renderer.getDrawingBufferSize(size)
+  function draw(camera,enhanced,viewportSize){
+    // Stereo maps share an atlas. Process only the current eye's tile.
+    if(viewportSize)size.copy(viewportSize)
+    else renderer.getDrawingBufferSize(size)
     target.setSize(size.x,size.y)
     const u=post.uniforms
     u.pixelRatio.value=renderer.getPixelRatio()
     u.nearFar.value.set(camera.near,camera.far)
     u.ortho.value=!!camera.isOrthographicCamera
     renderer.setRenderTarget(target)
+    if(!renderer.autoClear)renderer.clear()
     renderer.render(scene,camera)
     u.edl.value=enhanced
     renderer.setRenderTarget(null)

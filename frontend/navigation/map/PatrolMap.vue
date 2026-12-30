@@ -1,5 +1,5 @@
 <script setup>
-import {computed,nextTick,onMounted,reactive,ref,shallowRef,watchEffect} from 'vue'
+import {computed,nextTick,onMounted,reactive,ref,shallowRef,watch,watchEffect} from 'vue'
 import {chart,onboardGrid} from '../../shared/renderers/map.js'
 import {routeProgress,waypoint} from '../patrol/patrol.js'
 import {useRoutePreview} from './routePreview.js'
@@ -8,7 +8,7 @@ import LocalPlanner from './LocalPlanner.vue'
 import PatrolCamera from './PatrolCamera.vue'
 import LocalLayers from './LocalLayers.vue'
 import {SvgIcon} from '../../app/workspace.js'
-import {useDevice} from '../../communication/device'
+import {useDevice} from '../../communication/device/device'
 import CameraPane from '../../shared/components/CameraPane.vue'
 import ViewDeck from '../../shared/components/ViewDeck.vue'
 import {Scan} from '@lucide/vue'
@@ -17,7 +17,7 @@ import MapTools from './MapTools.vue'
 import {useStructure} from './useStructure.js'
 import PatrolCloud from './PatrolCloud.vue'
 
-const props=defineProps(['readonly','batch','routePreview','picking','library','grid','state','route','pose','path','locked','task','selected','cloudMap'])
+const props=defineProps(['readonly','batch','routePreview','picking','library','grid','state','route','pose','path','locked','task','selected','cloudMap','previewOrtho'])
 const visible=ref([])
 const mapVisible=computed(()=>visible.value.includes('global')||visible.value.includes('cloud'))
 const stops=computed(()=>props.routePreview?.markers.map(editorPoint)??(props.task?.waypoints||props.route.map(editorPoint)))
@@ -26,6 +26,27 @@ const emit=defineEmits(['pick','select','edit'])
 const canvas=ref(null),markers=shallowRef([])
 const {frame,error,retry,structure}=useStructure(props)
 const map=computed(()=>onboardGrid(props.grid))
+const ortho=shallowRef(null)
+const showOrtho=ref(false)
+watch(()=>props.grid,async(grid,_,cleanup)=>{
+  ortho.value=null
+  showOrtho.value=false
+  if(!/^[a-f0-9]{64}$/.test(grid?.version))return
+  const controller=new AbortController()
+  cleanup(()=>{controller.abort();ortho.value?.close()})
+  try{
+    const response=await fetch('/api/orthophoto/'+grid.version,{signal:controller.signal})
+    if(response.status!==200)return
+    const image=await createImageBitmap(await response.blob())
+    if(controller.signal.aborted||image.width*grid.height!==image.height*grid.width){
+      image.close()
+      return
+    }
+    ortho.value=image
+    showOrtho.value=!!props.previewOrtho
+    if(showOrtho.value)deck.value?.focusView('global')
+  }catch(e){if(!controller.signal.aborted)console.warn('正射影像读取失败',e)}
+},{immediate:true})
 const adding=computed(()=>!props.locked&&props.picking)
 const ui=reactive({get tool(){return adding.value?'pick':'pan'},cursor:''})
 const deck=ref(null),overlay=ref(null)
@@ -55,7 +76,7 @@ const views=computed(()=>[
 ])
 let mapper
 const hover=shallowRef(null)
-const measurement=computed(()=>hover.value&&layers.value.structure&&layers.value.objects
+const measurement=computed(()=>hover.value&&!showOrtho.value&&layers.value.structure&&layers.value.objects
   ?structure.value?.measure(hover.value):'')
 function inspect(event){
   hover.value=event.buttons||adding.value?null:mapper.meter([event.offsetX,event.offsetY])
@@ -75,7 +96,7 @@ onMounted(()=>{
     if(!visible.value.includes('global'))return
     const {pose,path,locked}=props
     const {visited,active}=progress.value
-    mapper.update({showObjects:layers.value.objects,structure:layers.value.structure&&structure.value,map:map.value,pose,previewPaths:previewPaths.value,path:layers.value.plan?path:[],localView:layers.value,completed:visited,waypoint_index:active},
+    mapper.update({showObjects:layers.value.objects,ortho:showOrtho.value&&ortho.value,structure:!showOrtho.value&&layers.value.structure&&structure.value,map:map.value,pose,previewPaths:previewPaths.value,path:layers.value.plan?path:[],localView:layers.value,completed:visited,waypoint_index:active},
       null,stops.value,!locked,!locked||!!props.routePreview)
   })
 })
@@ -93,7 +114,7 @@ onMounted(()=>{
        :bottom-inset="82" :batch="batch" :catalog="library&&selected<0" :hide-links="true" ref="overlay" :placement="placement" v-else-if="!locked" :markers="markers" :route="route" :selected="selected"
        :editable="!locked&&!readonly" :project-back="point=>mapper.meter(point)" :contains="map.contains"
        @select="emit('select',$event)" @edit="(i,patch)=>emit('edit',i,patch)"/>
-     <LocalLayers :structured="!!structure" :objects="!!structure?.objects" :planner="planner" :state="state" @update="layers=$event"/>
+     <LocalLayers v-model:showOrtho="showOrtho" :ortho="!!ortho" :structured="!!structure&&!showOrtho" :objects="!!structure?.objects" :planner="planner" :state="state" @update="layers=$event"/>
      <span class="cursor">{{measurement||ui.cursor}}</span>
     </div>
   </template>

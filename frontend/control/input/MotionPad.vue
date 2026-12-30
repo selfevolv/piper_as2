@@ -40,4 +40,4 @@ const modeNote = computed(()=>device ? device.feedback.value : '设备未连接'
   </div>
 </template>
 
-<style src="../../shared/styles/motion.css"></style>
+<style src="./motion.css"></style>

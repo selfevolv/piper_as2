@@ -2,16 +2,19 @@
 
 ## 机器狗长期目标与交接
 
-保持六个业务模块和公共通信。沿入口、调用方、数据归属和部署关系去重。每种能力尽量只保留一套正式算法、一份默认配置、一个操作界面和一个可信结果来源。只做机器狗离线验收，不连接或部署设备。交付时核对首页的三端目录和文档链接，验证后只将本轮成果快进推送到个人 fork 的 main，回读提交和 README。
+保持六个业务模块和公共通信。沿入口、调用方、数据归属和部署关系去重。每种能力尽量只保留一套正式算法、一份默认配置、一个操作界面和一个可信结果来源。调整目录时同步更新[首页源码导航](../../README.md#源码导航)和本文链接。离线验收、真机操作和版本交付遵循[开发约定](../../AGENTS.md)。
 
 - **执行基准**　[机载冻结清单](../../onboard/navigation/config/configuration.json)决定默认配置。仿真保留时钟、路径、标定、模拟传感器、执行器及环境隔离，其他控制器和路网等走显式实验入口。T01、T12 离线实跑均无接触，最大到站误差分别为 1.87、3.19 cm。[评测位置线](../navigation/navigation-bench.md)为 4 cm，Nav2 到站参数仍为 3.2 cm。规划轮廓与独立停障区保持各自配置。
 - **界面与状态**　自主导航共用[二维地图](../../frontend/shared/renderers/map.js)、[站点与路线](../../frontend/navigation/patrol/NavigationPanel.vue)和[任务按钮](../../frontend/navigation/mission/NavigationActions.vue)。只展示执行端回传。草稿和地图版本分环境管理，切页不代表机载任务停止。[切换回归](../../tests/browser/browser-navigation-environments.cjs)使用本地模拟响应。
-- **建图证据**　[实时建图](../sensors/onboard.md)传回同次 FAST-LIO 点云及位姿。[投影](../../workstation/mapping/registration/lio_projection.py)以扫描结束时间匹配位姿，共用一次地图变换。原生点云无帧号，按 7.5 cm 内最近点恢复逐帧投票依据，未重新配准。缺失同源凭据的旧配对不用于机载定位。
+- **建图证据**　[实时建图](../sensors/onboard.md)同步同次 FAST-LIO 点云、轨迹和 RTAB-Map 原生二维栅格。[工作台](../../workstation/mapping/registration/lio_projection.py)校验录包扫描结束时间、轨迹和坐标变换。旧任务缺少原生栅格时保留已有文件，不从点云重算。
 - **实录复核**　办公室 record-c1cb0fde19f1 有 1196 帧点云、23923 条 IMU，1195 帧完整覆盖，1192 个位姿匹配，333555 点。两次完整回放的点云摘要及位姿逐条一致。导入、打包和本地解包后，栅格与轨迹一致，点云变换最大数值差小于 0.000001 m。独立 ICP 在第 312 帧中断。该样本有 964 个雷达轨迹采样点位于占据格，不能据此认定可通行。后续优先检查地面分类、自体回波和标定，保留原始阈值。
 
 ## 目录约定
 
-运行端和业务分类层只放目录，具体功能目录直接放实现与紧邻配置。根目录及工具要求的清单、ROS 包元数据保留固定位置。后端从 `workstation/app/dashboard/dashboard.py` 进入，通道在 `workstation/communication/`，运行配置和进程在 `workstation/runtime/`，模型资源在 `workstation/assets/as2/`。前端从 `frontend/app/` 进入。机载发布仍使用平铺文件名。
+- 页面和服务按运行端、业务、功能组织。运行端和业务分类层只放目录，具体功能目录放置实现、样式和配置。跨页面复用的组件、渲染器与基础样式放在 [frontend/shared](../../frontend/shared/)，跨端共用算法放在 [shared](../../shared/)。
+- [前端入口](../../frontend/app/)负责页面路由和工作区切换。[工作站运行配置与进程](../../workstation/runtime/)和 [AS2 模型资源](../../workstation/assets/as2/)独立于业务接口。
+- [脚本](../../scripts/)按用途提供启动、部署、验证等入口。[巡检样机](../../hardware/README.md#巡检样机)从 [compact_power.py](../../hardware/cad/compact_power.py) 直接装配。[检测舱](../../hardware/cad/inspection_pod.py)、[外罩](../../hardware/cad/inspection_shell.py)和[电池仓](../../hardware/cad/battery.py)各自维护几何定义。
+- 工具清单与 ROS 包元数据保留固定位置。机载发布由[打包清单](../../scripts/deployment/artifacts.py)选取源文件，发布目录仍使用平铺文件名。
 
 ## AS2 机器狗代码地图
 
@@ -26,9 +29,20 @@
 | ⑤ 录包、回放与资源 | [数据页](../../frontend/data/library/Data.vue) · [传感器服务入口](../../scripts/launch/as2-sensors.py) · [录包](../../workstation/data/capture/record.py) · [回放](../../workstation/data/replay/replay.py) | [机载回传](../../workstation/mapping/capture/as2_slam.py) · [资源目录](../../workstation/data/library/assets.py) · [存储位置](../../workstation/data/library/resource_store.py) |
 | ⑥ 机器狗仿真 | [导航页](../../frontend/simulation/session/Navigation.vue) → [仿真接口](../../workstation/simulation/navigation/navigation.py) → [会话与进程](../../workstation/simulation/navigation/mission.py) | [ROS 任务执行](../../simulation/src/as2_localization/as2_localization/mission.py) · [四足步态](../../workstation/simulation/runtime/locomotion.py) · [AS2 物理模型](../../workstation/simulation/scenes/assets.py) |
 
+### 工作台入口与接口
+
+[工作台入口](../../workstation/app/dashboard/dashboard.py)负责组装路由、启动服务和管理会话。页面样式随功能放置，[样式加载器](../../frontend/app/workspaceStyles.js)统一控制生效顺序和主题切换。
+
+| 任务 | 前端 | 工作站端 |
+| --- | --- | --- |
+| 设备连接与 SSH 配对 | [连接表单](../../frontend/communication/device/) | [地址、配对和 SSH 通道](../../workstation/communication/device/device_api.py) |
+| Orin 运维 | [服务与发布状态](../../frontend/communication/orin/) | [状态接口](../../workstation/communication/orin/orin_api.py) · [与存储共用的会话](../../workstation/communication/orin/session.py) |
+| Quest 遥操作 | [电脑端](../../frontend/control/quest/desktop/) · [头显端](../../frontend/control/quest/headset/) · [共用点云格式](../../frontend/control/quest/cloud.js) | [本机配对](../../workstation/communication/quest/pairing.py) · [无线安装与配对](../../workstation/communication/quest/wireless.py) · [页面资源清单](../../workstation/communication/quest/assets.py) |
+| 采集与建图预览 | [采集工作区](../../frontend/data/capture/) | [真彩帧、正射图和点云接口](../../workstation/mapping/capture/capture_api.py) · [头显点云投影](../../workstation/mapping/capture/quest_cloud.py) |
+
 ### 公共通信与部署
 
-- **设备连接与 WebRTC**　[设备状态](../../frontend/communication/device.js)负责连接表单，[浏览器会话](../../frontend/communication/rtc.js)持有 PeerConnection。[信令](../../workstation/communication/webrtc/browser_rtc.py)和 [DataChannel 消息适配](../../workstation/communication/webrtc/browser_driver.py)在电脑端，运动授权仍在 `control`。
+- **设备连接与 WebRTC**　[设备状态](../../frontend/communication/device/device.js)负责连接表单，[浏览器会话](../../frontend/communication/webrtc/rtc.js)持有 PeerConnection。[信令](../../workstation/communication/webrtc/browser_rtc.py)和 [DataChannel 消息适配](../../workstation/communication/webrtc/browser_driver.py)在电脑端，运动授权仍在 `control`。
 - **DDS**　[地址发现和读取](../../workstation/communication/dds/transport.py)、[无线转发](../../workstation/communication/dds/wireless.py)和[消息类型](../../workstation/communication/dds/schema.py)供隔离的 DDS 服务使用。[采集会话](../../workstation/data/capture/console.py)选择数据源并管理录制，消息格式不依赖采集任务。
 - **ROS 2 跨域**　[nav_boundary.uslam](../../onboard/communication/nav_boundary.py) 在两个 ROS 上下文之间转发 `/uslam/client_command` 和 `/uslam/server_log`。电脑端用[对应的 WebRTC 主题](../../workstation/communication/webrtc/topics.py)。这是共用字符串通道，建图由 FAST-LIO 处理。下表列出同一通道上的业务，是否跨域取决于服务所在的 ROS 域。
 
@@ -36,7 +50,9 @@
 | --- | --- | --- |
 | `as2map/` | [地图会话](../../workstation/mapping/capture/as2_slam.py) | [slam.py](../../onboard/mapping/fastlio/slam.py) 管录制、回放作业和地图分块 |
 | `as2nav/` | [巡检会话](../../workstation/navigation/mission/navigation_live.py) | [机载导航](../../onboard/navigation/mission/navigation.py) 中 `Route` 管站点和圈数，`Patrol` 管任务与运动授权，`RosTransport` 管 Nav2 回调 |
-| `as2inspect/` | 同一巡检会话的只读查询 | 本机草稿 `onboard/navigation/mission/inspect_nav.py` 返回诊断信息 |
+| `as2inspect/` | 同一巡检会话的只读查询 | [本机草稿](../../onboard/navigation/mission/inspect_nav.py)返回只读诊断信息 |
+| `as2storage/` | [录包传输](../../workstation/data/library/storage_link.py) | [存储服务](../../onboard/data/storage_service.py) |
+| `as2ssh/`、`as2kcp/` | [SSH 代理](../../scripts/communication/ssh_proxy.py) · [KCP 数据流](../../scripts/data/ssh_kcp.py) | [SSH 服务](../../onboard/deployment/common/ssh_service.py)与存储服务共用[消息格式](../../scripts/data/storage_wire.py) |
 | `as2cbf/` | [手动避障](../../workstation/control/safety/manual_cbf.py) | [cbf_preview.py](../../onboard/control/cbf_preview.py) 只读返回扫描或预览 |
 
 切图从 [MapRuntime](../../onboard/navigation/stack/nav_runtime.py) 开始。分块上传和校验在临时目录完成，失败保留原运行栈。提交成功后，切图和外参重载共用先停后启的流程。[Stack](../../onboard/navigation/stack/nav_stack.py) 启动定位与感知，确认定位地图匹配且 `map → base_footprint` 可用后再启动 [Nav2](../../onboard/navigation/stack/nav_launch.py)。上传完成不代表可导航，仍需满足安装要求、节点生命周期和动作服务就绪条件。
@@ -45,7 +61,7 @@
 
 ### 只读检查 Orin
 
-连接 AS2 后，工作台自动查询 Orin。局域网和热点连接按设备密钥匹配配对记录，独立 SDK 连接承载无线 SSH。远程连接通过浏览器现有 WebRTC 会话收发 uSLAM 消息，用已配对的 `ssh.key` 验证机载隧道响应，再由 OpenSSH 校验主机身份。远程方式要求设备固件能双向转发这对话题。隧道跟随当前会话，断开后不会另起局域网连接。
+连接 AS2 后，工作台自动查询 Orin。局域网和热点连接有可用设备档案时按 AES 密钥匹配配对记录，由独立 SDK 连接承载无线 SSH。配置不匹配或重复时停止连接。未配置设备档案时，手动输入 AES 连接机身后，工作台与远程模式一样，复用浏览器当前 WebRTC 会话收发 uSLAM 消息。工作台用已配对的 `ssh.key` 验证机载隧道响应，再由 OpenSSH 校验主机身份。此方式要求设备固件能双向转发这对话题。会话断开时隧道失效，重连后重新验证。
 
 切到左侧 **机载管理**（`/orin`）时复用该会话，显示设备名、IP 或序列号和快照时间。未连接时显示连接入口。切换或断开机身会清除本标签页的旧会话和快照，不影响独立终端。点击「刷新」更新状态，无后台轮询。
 
@@ -94,7 +110,7 @@ $py = '.\.venvs\webrtc\Scripts\python.exe'
 - 采集脚本用 `& $py scripts/deployment/deploy-as2.py rollback --wireless`。需要独立的 `previous` 目录和空闲采集锁，下一次执行才使用恢复的脚本。
 - CBF、SSH、存储没有独立回退命令。系统级 SLAM 保留原有 sudo 激活和失败恢复，终端失联时无法保证最终回执。重新查询状态后再作判断。
 
-省略 `--wireless` 走有线。导航、采集和 CBF 发布提交后由用户级 systemd 执行。SSH 和存储配对仍限定有线。不得用提交成功推断进程已经切换。
+省略 `--wireless` 走有线。导航、采集和 CBF 发布提交后由用户级 systemd 执行。SSH 服务首次安装和存储配对仍使用有线。新电脑可通过[管理员授权](../guides/workbench.md#在新电脑配置机载-ssh)配对默认设备的无线 SSH。不得用提交成功推断进程已经切换。
 
 ### 无线机载部署
 
@@ -128,12 +144,17 @@ $py = ".\.venvs\webrtc\Scripts\python.exe"
 
 独立命令行的默认 SSH 别名和发布脚本读取项目 `.env` 的 `UNITREE_ROBOT_IP` 和 `UNITREE_AES_KEY`，不跟随工作台的设备选择。操作前确认两端指向同一台机器人。多个 WebRTC 客户端不会自动协调指令，运动控制仍由工作台管理。
 
-交互登录用 `.\scripts\communication\as2-ssh.ps1 -Wireless`，单条命令可追加 `-Command 'hostname'`。需要 SSH、SCP 或 SFTP 别名时，在本机 SSH 配置中为 `as2-wifi` 复用 `as2-edu` 的 HostName、User、IdentityFile 和 UserKnownHostsFile，去掉 BindAddress，保留严格主机校验，添加以下配置并按实际仓库路径调整。
+交互登录用 `.\scripts\communication\as2-ssh.ps1 -Wireless`，单条命令可追加 `-Command 'hostname'`。脚本自动定位仓库，无需配置额外别名。
 
-```sshconfig
+如需直接使用 `ssh as2-wifi`、SCP 或 SFTP，在本机 SSH 配置中为 `Host as2-wifi` 复用 `as2-edu` 的 HostName、User、IdentityFile 和 UserKnownHostsFile，去掉 BindAddress，保留严格主机校验。在仓库根目录运行以下 PowerShell 命令，将输出粘贴到该主机配置内。移动仓库后重新生成 ProxyCommand。
+
+```powershell
+$repo = (Resolve-Path .).Path.Replace('\', '/')
+@"
     HostKeyAlias 192.168.123.18
     ConnectTimeout 40
-    ProxyCommand "D:/EmbodiedAI/piper_as2/.venvs/webrtc/Scripts/python.exe" "D:/EmbodiedAI/piper_as2/scripts/communication/ssh_proxy.py"
+    ProxyCommand "$repo/.venvs/webrtc/Scripts/python.exe" "$repo/scripts/communication/ssh_proxy.py"
+"@
 ```
 
 系统级建图使用 `& $py scripts/deployment/deploy-as2.py verify-slam --wireless` 检查。更新用 `install-slam --wireless`，会编译并重启建图服务，先结束采集。两者直接指定 SSH 代理，无需额外别名。无线断开会中断 SSH，更新时若断线，重连后先核实当前版本和服务状态。
@@ -144,7 +165,7 @@ $py = ".\.venvs\webrtc\Scripts\python.exe"
 - **地图目录**　[建图列表](../../workstation/mapping/jobs/map_jobs.py)和[资源库](../../workstation/data/library/assets.py)共用 [local_map](../../workstation/mapping/registration/local_map.py) 的地图文件、点云枚举和原件校验规则。损坏的栅格在建图页显示原因，资源库跳过无法核验的原件。两页保留各自的时间格式和回收站规则。
 - **地图版本**　[栅格生成](../../workstation/mapping/grid/grid.py)后，[grid_io](../../workstation/mapping/grid/grid_io.py) 按 YAML 和图片原始字节顺序计算版本，和独立运行的 [ROS revision](../../shared/lio_map.py) 保持一致。[仿真归档](../../workstation/simulation/navigation/map_archive.py)另绑定场景版本，历史栅格可查看，定位还要求匹配的场景和点云。
 - **地图选择**　[地图详情](../../frontend/mapping/workspace/Mapping.vue)通过 `mapId` 打开[机载巡检](../../frontend/navigation/mission/LiveNavigation.vue)。[仿真地图](../../frontend/simulation/scenes/NavigationMap.vue)按场景和版本匹配，仿真数据不进入机载加载流程。
-- **通信和采集**　[连接诊断](../../frontend/communication/ConnectionDiagnostics.vue)检查 WebRTC 会话，[话题诊断](../../frontend/perception/diagnostics/TopicDiagnostics.vue)显示采集频率和时间戳。机载雷达与 IMU [时间对齐](../../onboard/perception/lidar/nav_clock.py)属于感知，[机身录包类型](../../workstation/data/capture/body_record.py)由录包端生成。[音频传输](../../workstation/communication/audio/)按会话管理音轨，独立脚本仍可从 `communication.webrtc.sdk` 导入客户端。
+- **通信和采集**　[连接诊断](../../frontend/communication/diagnostics/ConnectionDiagnostics.vue)检查 WebRTC 会话，[话题诊断](../../frontend/perception/diagnostics/TopicDiagnostics.vue)显示采集频率和时间戳。机载雷达与 IMU [时间对齐](../../onboard/perception/lidar/nav_clock.py)属于感知，[机身录包类型](../../workstation/data/capture/body_record.py)由录包端生成。[音频传输](../../workstation/communication/audio/)按会话管理音轨，独立脚本仍可从 `communication.webrtc.sdk` 导入客户端。
 
 ### 机载巡检和仿真共用哪些代码
 
@@ -155,7 +176,7 @@ $py = ".\.venvs\webrtc\Scripts\python.exe"
 
 ### 机械臂代码边界
 
-只开发机器狗时，可以跳过 [Piper 面板](../../frontend/shared/components/PiperPanel.vue)、[机械臂模型](../../workstation/simulation/scenes/piper_model.py)、[协同搬运](../../workstation/simulation/runtime/mobile.py)、[抓取编排](../../workstation/simulation/runtime/manipulation.py) 和 [全身 QP](../../workstation/simulation/runtime/whole_body.py)。
+只开发机器狗时，可以跳过 [Piper 面板](../../frontend/simulation/session/PiperPanel.vue)、[机械臂模型](../../workstation/simulation/scenes/piper_model.py)、[协同搬运](../../workstation/simulation/runtime/mobile.py)、[抓取编排](../../workstation/simulation/runtime/manipulation.py) 和 [全身 QP](../../workstation/simulation/runtime/whole_body.py)。
 
 [物理页](../../frontend/simulation/session/Physics.vue)、[进程管理](../../workstation/simulation/runtime/manager.py) 和 [仿真入口](../../workstation/simulation/runtime/worker.py) 是共用代码。`start` 进入 AS2 落体实验，`start_piper` 才进入协同搬运。另一个容易误读的文件是 [onboard/data/arm.py](../../onboard/data/arm.py)，它负责有线连接断开后的录包触发，属于数据采集。
 
@@ -202,7 +223,7 @@ $py = ".\.venvs\webrtc\Scripts\python.exe"
 
 ### 3. 局域网 WebRTC 连接 · 3 个独占文件
 
-- 浏览器走 `frontend/communication/rtc.js` 的 ICE 候选收集逻辑。命令行走 `scripts/communication/as2-smoke.py` → `workstation/communication/webrtc/local_peer.py`。两条路径单独核对。命令行脚本会连接设备，本轮不执行。
+- 浏览器走 `frontend/communication/webrtc/rtc.js` 的 ICE 候选收集逻辑。命令行走 `scripts/communication/as2-smoke.py` → `workstation/communication/webrtc/local_peer.py`。两条路径单独核对。命令行脚本会连接设备，本轮不执行。
 - 收尾前用模拟事件分别验证选中网卡候选出现、提前断开和超时清理。现有 Python 协议测试不能证明浏览器多网卡表现。
 
 **第 2、3 组共用 1 个文件**。`docs/guides/standalone-tools.md` 同时写了诊断通道和 Python 握手。整理提交时按段分开，避免回退一项时带走另一项的说明。

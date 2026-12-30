@@ -1,32 +1,8 @@
-"""AS2 scan evidence and ROS trinary map output. Array row zero is south."""
+"""ROS trinary map output. Array row zero is south."""
 import numpy as np
 from PIL import Image
 
 OCCUPIED, UNKNOWN, FREE = 0, 127, 254
-
-
-def vote(layers, points, position, x, y):
-    """One vote per scan and cell, optionally separated into 5 cm obstacle bands."""
-    ground, obstacles, uncertain = layers
-    z = points[:, 2]
-    near = (np.linalg.norm(points[:, :2] - position, axis=1) < .70) & (z < .25)
-    above = (z >= .10) & (z <= 1.20) & ~near
-    ambiguous = ((z > .055) & ((z < .10) | near)) | (z < -.08)
-    # Buffered advanced indexing increments repeated indices only once.
-    for layer, mask in ((ground, abs(z) <= .055), (obstacles, above), (uncertain, ambiguous)):
-        indices = (y[mask], x[mask])
-        if layer.ndim == 3:
-            band = np.floor((z[mask] - .10) / .05).astype(int)
-            indices = (band, *indices)
-        layer[indices] += 1
-
-
-def classify(ground, obstacle, uncertain, *, allow_single_hit=False):
-    clear = obstacle == 0
-    if allow_single_hit:
-        clear |= (obstacle == 1) & (ground >= 10)
-    clear &= (ground >= 3) & (uncertain < np.maximum(3, ground))
-    return np.select([obstacle >= 3, clear], [OCCUPIED, FREE], UNKNOWN).astype(np.uint8)
 
 
 def counts(pixels):

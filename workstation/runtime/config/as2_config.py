@@ -1,8 +1,11 @@
 """Read project-local AS2 settings without exporting secrets to child processes."""
 import re
+from pathlib import Path
+from tempfile import NamedTemporaryFile
+from threading import Lock
 from ipaddress import IPv4Address, IPv4Network
 
-from dotenv import dotenv_values
+from dotenv import dotenv_values, set_key
 from runtime.config.runtime_config import ROOT
 
 ENV_FILE = ROOT / ".env"
@@ -50,3 +53,38 @@ def key_for_ip(ip, *, wired=False):
 
 def manual_cbf_ip():
     return dotenv_values(ENV_FILE, encoding="utf-8-sig", interpolate=False).get("AS2_MANUAL_CBF_IP")
+
+
+_address_lock = Lock()
+
+
+def lan_source():
+    return dotenv_values(ENV_FILE, encoding="utf-8-sig", interpolate=False).get("AS2_LAN_SOURCE") or ""
+
+
+def update_address(previous, address, source):
+    """Readdress the same paired robot. Preserve unrelated settings and credentials."""
+    if not any(IPv4Address(address) in net for net in LAN):
+        raise ValueError("请填写局域网 IPv4 地址")
+    if source:
+        IPv4Address(source)
+    with _address_lock:
+        raw = ENV_FILE.read_bytes()
+        current, key = local_device()
+        if not key or current != previous:
+            raise ValueError("默认设备配置已变更或缺少密钥，请刷新后重试")
+        changes = {"UNITREE_ROBOT_IP": address, "AS2_LAN_SOURCE": source}
+        if manual_cbf_ip() == current:
+            changes["AS2_MANUAL_CBF_IP"] = address
+        encoding = "utf-8-sig" if raw.startswith(b"\xef\xbb\xbf") else "utf-8"
+        with NamedTemporaryFile(dir=ENV_FILE.parent, delete=False) as tmp:
+            path = Path(tmp.name)
+        try:
+            path.write_bytes(raw)
+            for name, value in changes.items():
+                set_key(path, name, value, quote_mode="never", encoding=encoding)
+            if local_device(path) != (address, key) or raw != ENV_FILE.read_bytes():
+                raise ValueError("配置已变化，请重新检查")
+            path.replace(ENV_FILE)
+        finally:
+            path.unlink(missing_ok=True)

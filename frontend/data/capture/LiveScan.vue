@@ -6,7 +6,7 @@ import {OrbitControls} from 'three/addons/controls/OrbitControls.js'
 import {localRobot,localStage} from '../../navigation/map/localStage.js'
 import {stage} from '../../shared/renderers/scene.js'
 import {darkView} from '../../shared/renderers/viewTheme.js'
-import {useLivePose} from '../../communication/useLivePose.js'
+import {useLivePose} from '../../perception/state/useLivePose.js'
 
 const props=defineProps(['visible','connected','frame','message'])
 const host=ref(),error=ref(''),ready=ref(false)

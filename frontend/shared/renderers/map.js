@@ -172,7 +172,15 @@ export function chart(canvas,ui,options,select,obstacle){
       if(grid.tile){
         ctx.translate(...pixel(grid.origin));ctx.rotate(-grid.yaw)
         const structure=name==='map'&&s.structure
-        const tile=structure?.tile||grid.tile,unit=grid.res*scale
+        const unit=grid.res*scale
+        if(name==='map'&&s.ortho){
+          const {width,height}=grid.source
+          ctx.imageSmoothingEnabled=true
+          ctx.drawImage(s.ortho,0,-height*unit,width*unit,height*unit)
+          ctx.restore()
+          return
+        }
+        const tile=structure?.tile||grid.tile
         ctx.translate(0,-tile.height*unit)
         ctx.drawImage(tile,0,0,tile.width*unit,tile.height*unit)
         if(structure)structure.draw(ctx,unit,s.showObjects)
@@ -201,7 +209,7 @@ export function chart(canvas,ui,options,select,obstacle){
     }
     if(options.showGlobal)layer(s.global,'global')
     if(options.showLocal)layer(s.local,'local')
-    if(!s.structure){
+    if(!s.structure&&!s.ortho){
       const gap=scale>85?.25:scale>32?.5:scale>16?1:scale>6?2:5
       for(let i=Math.floor(-ox/(gap*scale));i*gap*scale+ox<w;i++){
         const x=ox+i*gap*scale

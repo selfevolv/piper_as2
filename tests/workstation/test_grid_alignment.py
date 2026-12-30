@@ -33,6 +33,7 @@ class AlignmentTest(unittest.TestCase):
         survey.level = level
         graph = survey.graph = Mock(stamps=stamps, origin=np.array([0., 0.]))
         graph.mem.camera = None
+        graph.mem.mapping = .4
         graph.finish.return_value = np.tile([1., 0., 0.], (100, 1))
         graph.pixels.return_value = np.array([[-1, -1], [0, 100]], np.int8)
         rows = [[t, 0., 0., 0., 0., 0., 0., 1.] for t in stamps]
@@ -47,17 +48,17 @@ class AlignmentTest(unittest.TestCase):
             key = "pcd-" + digest
             cloud.rename(folder/(key+".pcd"))
             (folder/(key+".poses.json")).write_text(json.dumps(dict(job="test", pcd_sha256=digest,
-                poses=poses, odom=len(poses), alignment=survey.alignment)))
-            builder = FastLioBuilder(.05)
+                poses=poses, odom=len(poses), alignment=survey.alignment, rtabGrid=survey.native_grid)))
+            builder = FastLioBuilder()
             builder.load(folder, key, "test")
-            floor = np.eye(4)
-            floor[:3, :3] = level
-            with patch("mapping.registration.lio_projection.level", return_value=floor):
-                builder.start(level[2]*9.81)
+            for stamp in stamps:
+                builder.add(stamp/1e9)
+            self.assertEqual(builder.grid()["pixels"], read_map(folder)["pixels"])
+            self.assertEqual(builder.grid()["origin"], read_map(folder)["origin"])
             expected = Rotation.from_euler("z", 30, degrees=True).as_matrix()
-            np.testing.assert_allclose(builder.xyz[0], expected[:, 0], atol=1e-6)
+            np.testing.assert_allclose(builder.xyz[0], expected[:, 0]+[0, 0, .4], atol=1e-6)
             pose = builder.frame @ builder.native[-1]
-            np.testing.assert_allclose(pose[:3, 3], expected[:, 0], atol=1e-6)
+            np.testing.assert_allclose(pose[:3, 3], expected[:, 0]+[0, 0, .4], atol=1e-6)
             np.testing.assert_allclose(pose[:3, :3], expected @ level, atol=1e-6)
 
     def test_wall_correction_uses_map_y_up_and_ignores_scan_boundary(self):

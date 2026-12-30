@@ -4,53 +4,23 @@ const run = require('../fixtures/offline-browser.cjs')
 run({port:process.argv[2], allow:method => method === 'GET'}, async (page, base) => {
   // No traffic to a device or a control endpoint. Exercise the production router,
   // transport, camera and keyboard with a deterministic local peer.
+  await page.addInitScript(require('../fixtures/offline-rtc.cjs'))
   await page.addInitScript(() => {
-    const trace = window.trace = {opened:0, closed:0, videos:[], actions:[], moves:[], activities:[], armed:false}
-    window.RTCPeerConnection = class {
-      iceGatheringState = 'complete'
-      createDataChannel() {
-        return {
-          readyState:'open', bufferedAmount:0,
-          send(text) {
-            const frame = JSON.parse(text)
-            if (frame.type === 'vid') trace.videos.push(frame.data)
-            if (frame.type === 'heartbeat') this.onmessage({data:text})
-          },
-        }
-      }
-      addTransceiver() {}
-      createOffer() { return {sdp:'offline'} }
-      setLocalDescription(offer) { this.localDescription = offer }
-      getStats() { return new Map() }
-      close() { trace.closed++ }
-    }
-    window.WebSocket = class {
-      static OPEN = 1
-      constructor(url) {
-        this.path = new URL(url).pathname
-        this.readyState = 0
-        queueMicrotask(() => {
-          if (this.readyState !== 0) return
-          this.readyState = 1
-          this.onopen?.()
-        })
-      }
-      send(body) {
-        if (this.path === '/api/capture/cloud') {
-          if (body !== 'next') throw Error('Unexpected cloud request')
-          return
-        }
-        if (JSON.parse(body).sdp !== 'offline') return
-        trace.opened++
-        this.onmessage({data:JSON.stringify({connected:true, ip:'192.0.2.1'})})
-      }
-      close() { this.readyState = 3 }
-    }
-    trace.epoch = 0
     const get = window.fetch
     window.fetch = (url, options) => {
+      const trace = window.trace
       if (['./state','./start','./stop','./rtc'].includes(url)) trace.previewRequested = true
+      // Always exercise manual sign-in, even on a workstation with a saved account.
+      if (url === '/api/cloud-status') return Promise.resolve(Response.json({configured:false}))
+      if (url === '/api/vr/pair') {
+        const offer=JSON.parse(options.body)
+        if (offer.id) trace.pair=offer
+        return Promise.resolve(Response.json(offer.id?{}:trace.pair))
+      }
       if (options?.method !== 'POST') return get(url, options)
+      if (url === '/api/orin/ssh' && JSON.parse(options.body).action === 'status') {
+        return Promise.resolve(Response.json({configured:false,keys:[]}))
+      }
       if (url === '/sensors/activities') {
         trace.activities.push(JSON.parse(options.body).item)
         return Promise.resolve(Response.json({}))
@@ -68,6 +38,7 @@ run({port:process.argv[2], allow:method => method === 'GET'}, async (page, base)
       const lease = options.headers['X-AS2-Lease']
       const payload = JSON.parse(options.body || '{}')
       if (url !== '/live/status') trace.actions.push([url,payload.phase,lease])
+      else trace.polls=(trace.polls||0)+1
       if (url.startsWith('/live/api/command/') && trace.reply) {
         const reply=Response.json(trace.reply,{status:trace.reply.error?502:200})
         if (trace.holdMode) return new Promise(resolve=>{trace.releaseMode=()=>resolve(reply)})
@@ -81,7 +52,7 @@ run({port:process.argv[2], allow:method => method === 'GET'}, async (page, base)
       return Promise.resolve(Response.json({
         connected:trace.opened > trace.closed && url !== '/disconnect',
         ip:'192.0.2.1', input_epoch:trace.epoch, lease:'offline-lease', armed:trace.armed && lease === 'offline-lease',
-        can_enable:true, allowed:['forward','gait-walk','gait-run','gait-climb','speed-low','speed-high'],
+        can_enable:true, allowed:['forward','turn-left','turn-right','recovery-stand','gait-walk','gait-run','gait-climb','speed-low','speed-high'],
         state:{fsm_id:trace.fsm??3,process_state:0,speed_level:trace.speedLevel}, acknowledged:true,
       }))
     }
@@ -89,6 +60,27 @@ run({port:process.argv[2], allow:method => method === 'GET'}, async (page, base)
   await page.goto(base + '/')
   await page.waitForURL(base+'/real')
   assert.equal(await page.getAttribute('.envSwitch [aria-pressed=true]','data-env'),'real')
+  assert.equal(await page.locator('.rail [data-page=vr]').count(),0)
+  await page.click('#vr-view')
+  assert.equal(await page.locator('#vr-guide,#vr-guide-toggle').count(),0)
+  assert.equal(await page.isVisible('#device-controls'),true)
+  assert.equal(await page.isVisible('#stick-toggle'),true)
+  assert.equal(await page.isVisible('#vr-status'),true)
+  const single=page.locator('#vr-layout button').first(), dual=page.locator('#vr-layout button').last()
+  assert.equal(await single.getAttribute('aria-pressed'),'true')
+  await dual.click()
+  assert.equal(await dual.getAttribute('aria-pressed'),'true')
+  await page.click('#keyboard-view')
+  assert.equal(await page.isVisible('#vr-status'),false)
+  assert.equal(await page.isVisible('#vr-layout'),false)
+  const keyboard = page.locator('#keyboard-tray .keyboard-scroll')
+  const beforeVR = await keyboard.boundingBox()
+  assert.ok(beforeVR)
+  await page.click('#vr-view')
+  assert.deepEqual(await keyboard.boundingBox(),beforeVR)
+  await page.click('#vr-view')
+  assert.equal(await page.getAttribute('#keyboard-view','aria-pressed'),'true')
+  await page.click('#group-view')
   await page.click('#device-link')
   await page.click('#link-modes [title="AP"]')
   await page.waitForSelector('#ap-target')
@@ -104,6 +96,20 @@ run({port:process.argv[2], allow:method => method === 'GET'}, async (page, base)
   await page.click('.rail [href="/real"]')
   await page.waitForSelector('#consent:enabled')
   assert.equal(await page.locator('#device-link').count(),1)
+  await page.click('#vr-view')
+  await page.waitForFunction(()=>document.querySelector('#vr-status')?.textContent.includes('已连接'))
+  await page.evaluate(()=>{
+    Object.defineProperty(document,'visibilityState',{configurable:true,value:'hidden'})
+    document.dispatchEvent(new Event('visibilitychange'))
+  })
+  await page.waitForTimeout(120)
+  assert.deepEqual(await page.evaluate(()=>trace.videos),['on'])
+  await page.evaluate(()=>{
+    delete document.visibilityState
+    document.dispatchEvent(new Event('visibilitychange'))
+  })
+  await page.click('#vr-view')
+  assert.deepEqual(await page.evaluate(()=>trace.actions),[])
   await page.check('#consent')
   await page.click('#enable')
   await page.waitForSelector('#live[data-armed=true]')
@@ -120,7 +126,7 @@ run({port:process.argv[2], allow:method => method === 'GET'}, async (page, base)
     await page.waitForSelector('.overview-grid')
     await page.keyboard.up('w')
     await page.keyboard.press('w')
-    assert.deepEqual(await page.locator('.rail nav a').allTextContents(), ['运动控制','采集建图','自主导航','数据管理','机载管理'])
+    assert.deepEqual(await page.locator('.rail nav a').allTextContents(), ['运动控制','采集建图','自主导航','数据管理','人脸录入','机载管理'])
     await page.click('.rail [href="/real"]')
     await page.waitForSelector('#consent:enabled')
     assert.equal(await page.isChecked('#consent'), false)
@@ -225,8 +231,10 @@ run({port:process.argv[2], allow:method => method === 'GET'}, async (page, base)
   assert.deepEqual(await page.evaluate(()=>[trace.armed,trace.epoch,trace.moves.length,
     trace.actions.filter(([,phase])=>phase==='stop').length]),[true,1,2,2])
   await page.click('.rail [href="/real"]')
-  await page.waitForSelector('#live[data-armed=true]')
+  await page.waitForSelector('#driver #live[data-armed=true]')
+  await page.waitForFunction(()=>trace.epoch===2)
   await page.click('.rail [data-page=collect]')
+  await page.waitForFunction(()=>trace.epoch===3)
   await page.waitForSelector('.motionKeys [data-command=forward]:enabled')
   assert.deepEqual(await page.evaluate(()=>[trace.epoch,trace.actions.filter(([url])=>url==='/live/enable').length]),[3,grants])
   assert.ok(await page.isEnabled('#captureDuration'))
@@ -289,6 +297,83 @@ run({port:process.argv[2], allow:method => method === 'GET'}, async (page, base)
   assert.equal(await page.locator('.motionPad,#lockMotion').count(),0)
   await page.click('.rail [href="/real"]')
   await page.waitForFunction(() => !trace.armed)
+  // A held Quest axis must survive ordinary status polls without restarting.
+  await page.check('#consent')
+  await page.click('#enable')
+  await page.waitForSelector('#live[data-armed=true]')
+  await page.evaluate(()=>{trace.axes=[0,0];trace.samples=0})
+  await page.click('#vr-view')
+  await page.waitForFunction(()=>trace.samples>=2 && trace.layout==='dual')
+  assert.ok(await page.isDisabled('.motionPad [data-command=forward]'))
+  assert.ok(await page.isEnabled('#emergency-stop'))
+  assert.ok(await page.isEnabled('#brake'))
+  await page.evaluate(()=>{trace.overrideLayout='dual'})
+  await single.click()
+  await page.waitForFunction(()=>trace.layout==='single')
+  await page.evaluate(()=>{trace.buttons=8})
+  await page.waitForTimeout(140)
+  await page.evaluate(()=>{trace.overrideLayout=null})
+  await page.waitForTimeout(180)
+  const recoveries=()=>page.evaluate(()=>trace.actions.filter(([url])=>url==='/live/api/command/recovery-stand').length)
+  assert.equal(await recoveries(),0)
+  await page.evaluate(()=>{trace.buttons=0;trace.samples=0})
+  await page.waitForFunction(()=>trace.samples>=2)
+  await page.evaluate(()=>{trace.buttons=8;trace.samples=0})
+  await page.waitForFunction(()=>trace.samples>=4)
+  assert.equal(await recoveries(),1)
+  await page.evaluate(()=>{trace.buttons=0;trace.samples=0})
+  await page.waitForFunction(()=>trace.samples>=2)
+  const diagonal=await page.evaluate(()=>{trace.axes=[-1,1];return trace.actions.length})
+  await page.waitForFunction(i=>trace.actions[i]?.[1]==='start',diagonal)
+  await page.evaluate(()=>{trace.axes=[0,0]})
+  await page.waitForFunction(()=>trace.actions.at(-1)[1]==='stop')
+  assert.deepEqual(await page.evaluate(i=>trace.actions.slice(i).filter(([,phase])=>phase!=='renew')
+    .map(([url,phase])=>[url,phase]),diagonal),
+    [['/live/api/jog/forward+turn-right','start'],['/live/api/jog/stop','stop']])
+  await page.waitForSelector('#vr-layout button:enabled')
+  const startIndex=await page.evaluate(()=>{trace.axes=[-1,0];return trace.actions.length})
+  await page.waitForFunction(i=>trace.actions[i]?.[1]==='start',startIndex)
+  assert.equal(await dual.isDisabled(),true)
+  const polls=await page.evaluate(()=>trace.polls)
+  await page.waitForFunction(n=>trace.polls>=n+4,polls)
+  const phases=await page.evaluate(i=>trace.actions.slice(i).map(x=>x[1]),startIndex)
+  assert.deepEqual(phases.filter(x=>x!=='renew'),['start'])
+  assert.ok(phases.filter(x=>x==='renew').length>=5)
+  async function checkRecenter(interrupt, resume) {
+    await page.evaluate(interrupt)
+    await page.waitForFunction(()=>trace.actions.at(-1)[1]==='stop')
+    const stopped=await page.evaluate(()=>trace.actions.length)
+    await page.evaluate(resume)
+    await page.waitForFunction(()=>trace.samples>=4)
+    assert.equal(await page.evaluate(()=>trace.actions.length),stopped)
+    await page.evaluate(()=>{trace.axes=[0,0];trace.samples=0})
+    await page.waitForFunction(()=>trace.samples>=3)
+    await page.evaluate(()=>{trace.axes=[-1,0]})
+    await page.waitForFunction(()=>['start','renew'].includes(trace.actions.at(-1)[1]))
+  }
+  await checkRecenter(
+    ()=>{document.getElementById('brake').click()},
+    ()=>{trace.samples=0},
+  )
+  await checkRecenter(
+    ()=>{trace.videoReady=false},
+    ()=>{trace.samples=0;trace.videoReady=true},
+  )
+  await checkRecenter(
+    ()=>{trace.vrPeer.connectionState='disconnected';trace.vrPeer.onconnectionstatechange()},
+    ()=>{trace.samples=0;trace.vrPeer.connectionState='connected';trace.vrPeer.onconnectionstatechange()},
+  )
+  assert.equal(await page.evaluate(()=>trace.reliable),true)
+  const brakes=()=>page.evaluate(()=>trace.actions.filter(([u])=>u==='/live/api/command/stop').length)
+  const beforeBrake=await brakes()
+  await page.evaluate(()=>{trace.brake(1,trace.time-500);trace.axes=null})
+  assert.equal(await brakes(),beforeBrake)
+  await page.evaluate(()=>{trace.brake(1);trace.brake(1)})
+  await page.waitForFunction(()=>trace.receipt?.status==='acknowledged')
+  assert.equal(await brakes(),beforeBrake+1)
+  await page.click('#vr-view')
+  await page.click('#enable')
+  await page.waitForFunction(()=>!trace.armed)
   await page.click('#device-link')
   await page.getByText('192.0.2.1',{exact:true}).waitFor()
   await page.click('#disconnect')

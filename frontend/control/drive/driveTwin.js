@@ -1,6 +1,7 @@
 import * as T from 'three'
 import {orbit,stage} from '../../shared/renderers/scene.js'
-import {loadRig,floor} from '../../shared/renderers/twin.js'
+import {driveCamera,driveFov,driveHome,driveModel} from '../../shared/renderers/rig.js'
+import {loadRig} from '../../shared/renderers/twin.js'
 import {posture} from '../../shared/renderers/gait.js'
 
 // Pure view: no subscription, polling or controller calls.
@@ -8,21 +9,15 @@ export async function init(signal, source, host){
   const rig = await loadRig()
   if (signal.aborted) return
   const neutral = posture({truth:[0,0,0], motion:{vx:0,vy:0,w:0,down:0,phase:0,hz:1}}).joints
-  const {onResize,canvas,scene,camera,draw:render,dispose} = stage(host,{fov:32,far:12,pixels:1.5})
-  const key = new T.DirectionalLight(0xfffbf5,2.1), rim = new T.DirectionalLight(0x83baff,3.3)
-  key.position.set(2,-3,5)
-  rim.position.set(2,3,1.5)
-  const placeFloor = floor(scene,{dark:true})
-  scene.add(key,rim,new T.HemisphereLight(0xe1eeff,0x8198bc,1.75),rig.root)
+  const {onResize,canvas,scene,camera,draw:render,dispose} = stage(host,{fov:driveFov,far:12,pixels:1.5})
+  const view=driveModel(T,scene,rig)
   let last = ''
-  const controls = orbit(canvas,draw,{home:[-1,.33,1],tilt:[-1.45,1.55],range:[.55,2.4]})
+  const controls = orbit(canvas,draw,{home:driveHome,tilt:[-1.45,1.55],range:[.55,2.4]})
   function draw(){
     if (!signal.aborted && !document.hidden) render(positionCamera)
   }
   function positionCamera(){
-    camera.position.copy(controls.offset(1.63*controls.radius*Math.max(1,1.3/camera.aspect)))
-    camera.position.z-=.1
-    camera.lookAt(0,0,-.1)
+    driveCamera(camera,[controls.azimuth,controls.elevation,controls.radius])
   }
   onResize(draw)
   signal.addEventListener('abort', dispose, {once:true})
@@ -37,11 +32,8 @@ export async function init(signal, source, host){
     if (last === mark) return
     last = mark
     source.value = tag
-    const q = new T.Quaternion()
-    if (angles) q.setFromEuler(new T.Euler(...angles.map(T.MathUtils.degToRad),'ZYX'))
-    rig.pose([q.w,q.x,q.y,q.z],joints || neutral)
-    placeFloor(rig.feet,true)
+    view.update(angles?angles.map(T.MathUtils.degToRad):null,joints || neutral)
     draw()
   }
-  return {update, setDark(on){placeFloor.setDark(on);draw()}, reset:() => controls.reset()}
+  return {update, setDark(on){view.setDark(on);draw()}, reset:() => controls.reset()}
 }

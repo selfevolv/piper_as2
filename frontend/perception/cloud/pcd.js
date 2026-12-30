@@ -31,7 +31,7 @@ export function previewFrame(encoded){
   if(typeof encoded!=='string')return null
   const compressed=encoded.startsWith('pcl:')
   if(compressed)encoded=encoded.slice(4)
-  if(!encoded.length||encoded.length>49152||encoded.length%4)return null
+  if(!encoded.length||encoded.length%4)return null
   try{
     const bytes=Uint8Array.from(atob(encoded),c=>c.charCodeAt(0))
     if(compressed)return octreeFrame(bytes)

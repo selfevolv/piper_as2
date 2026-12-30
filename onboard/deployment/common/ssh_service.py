@@ -1,63 +1,53 @@
 """Independent paired uSLAM streams to the board's own OpenSSH daemon."""
-import base64
+import json
 from pathlib import Path
-import select
 import socket
 import time
 
 if __package__:
     from scripts.data import storage_wire as wire
+    from scripts.data import ssh_kcp
 else:
     import storage_wire as wire
+    import ssh_kcp
 
 
 class SSHService(wire.Service):
-    stream = None
+    """A fresh paired session is required before opening a loopback SSH socket."""
+    channel = None
 
     def __init__(self, root, cipher):
         super().__init__(root, cipher, wire.SSH_COMMAND, wire.SSH_REPLY)
 
     def reset(self):
-        if self.stream is not None:
-            self.stream.close()
-            self.stream = None
-        self.turn = 0
-        self.cached = None
+        if self.channel is not None:
+            self.channel.reset()
+            self.channel = None
 
     def read(self, query):
         if query["op"] == "close":
             self.reset()
             self.session = None
             return 0, b""
-        turn = query["turn"]
-        if query["op"] != "exchange" or type(turn) is not int or turn < 1:
-            raise ValueError("Bad exchange")
-        # An authenticated retry has a new wire sequence but the same stream turn.
-        if turn == self.turn:
-            return self.cached
-        if turn != self.turn + 1:
-            raise ValueError("Out of order")
-        data = base64.b64decode(query["block"], validate=True)
-        try:
-            if self.stream is None:
-                self.stream = socket.create_connection(("127.0.0.1", 22), timeout=3)
-            if data:
-                self.stream.sendall(data)
-            ready, _, _ = select.select([self.stream], [], [], 0)
-            packet = b"\0"
-            if ready:
-                incoming = self.stream.recv(wire.BLOCK - 1)
-                packet = b"\0" + incoming if incoming else b"\1"
-        except OSError:
-            self.reset()
-            self.session = None
-            raise
-        self.turn = turn
-        self.cached = len(packet), packet
-        return self.cached
+        if query["op"] != "stream":
+            raise ValueError("Expected SSH stream negotiation")
+        # A retry following a lost reply reuses the original socket and KCP state.
+        token = bytes.fromhex(self.session)
+        if self.channel is None:
+            sock = socket.create_connection(("127.0.0.1", 22), timeout=3)
+            try:
+                self.channel = ssh_kcp.Stream(sock, token)
+            except Exception:
+                sock.close()
+                raise
+        data = wire.SSH_STREAM + token
+        return len(data), data
 
 
 class SSHMultiplexer(wire.Service):
+    interval = ssh_kcp.INTERVAL / 1000
+    window = ssh_kcp.WINDOW
+
     def __init__(self, root, cipher):
         self.sessions = {}
         super().__init__(root, cipher, wire.SSH_COMMAND, wire.SSH_REPLY)
@@ -70,7 +60,41 @@ class SSHMultiplexer(wire.Service):
     def expire(self):
         now = time.monotonic()
         for key, stream in list(self.sessions.items()):
-            if now > stream.expires:
+            if now > (stream.channel or stream).expires:
+                self.sessions.pop(key).reset()
+
+    def respond(self, text):
+        if text.startswith('"' + wire.SSH_UP):
+            try:
+                text = json.loads(text)
+            except ValueError:
+                return
+        if not text.startswith(wire.SSH_UP):
+            yield from super().respond(text)
+            return
+        raw = wire.unseal(self.cipher, wire.SSH_UP, text)
+        if not raw or len(raw) <= 16:
+            return
+        key = raw[:16].hex()
+        stream = self.sessions.get(key)
+        if stream and stream.channel:
+            try:
+                stream.channel.input(raw[16:])
+                stream.expires = stream.channel.expires
+            except (OSError, ValueError):
+                self.sessions.pop(key).reset()
+
+    def tick(self):
+        for key, stream in list(self.sessions.items()):
+            channel = stream.channel
+            if channel is None:
+                continue
+            try:
+                for packet in channel.tick():
+                    yield wire.seal(self.cipher, wire.SSH_DOWN, channel.token + packet)
+                if channel.finished:
+                    self.sessions.pop(key).reset()
+            except (OSError, ValueError):
                 self.sessions.pop(key).reset()
 
     def answer(self, ticket, query):

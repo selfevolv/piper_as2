@@ -1,7 +1,7 @@
 <script setup>
 import {computed, ref, shallowRef, inject, onMounted, onBeforeUnmount, watchEffect} from 'vue'
 import {useDocumentVisibility} from '@vueuse/core'
-import {useLivePose} from '../communication/useLivePose.js'
+import {useLivePose} from '../perception/state/useLivePose.js'
 import Button from '../shared/ui/Button.vue'
 import {ArrowRight, ChevronRight, ScanLine, Activity, Axis3d, Waypoints} from '@lucide/vue'
 import JointTable from '../shared/components/JointTable.vue'

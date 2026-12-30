@@ -59,6 +59,8 @@ def json_body(request, model):
 
 
 def body_limit(path):
+    if path in ("/api/vr/pair", "/pair"):
+        return 65536
     if path == "/api/orin/ssh":
         return 2048
     if path == "/api/archive":
@@ -164,7 +166,7 @@ def ready(request):
 
 class LocalServer:
     """Bind before announcing readiness. Serve sync SDK calls on Starlette worker threads."""
-    def __init__(self, port, routes, *, files=None, assets=False, headers=None, **options):
+    def __init__(self, port, routes, *, files=None, assets=False, headers=None, ready_route=True, **options):
         self.cleanup = ExitStack()
         with ExitStack() as startup:
             startup.callback(self.cleanup.close)
@@ -177,8 +179,9 @@ class LocalServer:
             static = [Route(url, asset(*spec)) for url, spec in (files or {}).items()]
             if assets and (DIST / "assets").is_dir():
                 static.append(Mount("/assets", app=Bundles(directory=DIST / "assets")))
+            health = [Route("/health/ready", ready)] if ready_route else []
             self.app = self.create_app(
-                routes=[*static, *routes, Route("/health/ready", ready)],
+                routes=[*static, *routes, *health],
                 exception_handlers={HTTPException: http_error},
                 middleware=[Middleware(Loopback, server=self, headers=headers or {})],
                 lifespan=self.lifespan,

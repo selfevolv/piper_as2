@@ -27,9 +27,9 @@ bash simulation/bench/run-offline.sh --lyrical nav-bench T01 T02 T01
 
 ## 从优化图建图
 
-在隔离仿真中对比二维栅格时，重新编译上面的 worker，保留 `AS2_RTAB_SURVEY=1`，额外设置 `AS2_RTAB_NATIVE_GRID=1`。仅本机测试进程读取此开关。取消设置后恢复原有最近射线投影。两次使用独立的空输出目录和相同的关键帧流，避免将旧图或另一组的数据库带入结果。
+在隔离仿真中对比二维栅格时，重新编译上面的 worker，保留 `AS2_RTAB_SURVEY=1`，额外设置 `AS2_RTAB_NATIVE_GRID=1`。机载新建图和补扫使用原生栅格。在隔离仿真中取消设置后恢复原有最近射线投影。两次使用独立的空输出目录和相同的关键帧流，避免将旧图或另一组的数据库带入结果。
 
-实验模式将已调平的传感器系 XYZ 和安装高度传给 RTAB-Map 0.23 的 `LocalGridMaker::createLocalMap`。历史关键帧、预览和优化后的最终输出共用该入口。局部栅格以地面为高度原点，ICP 和 PCD 保留原传感器系。只指定激光输入、二维输出、5 cm 分辨率和 0.62 m 障碍高度上限。地面分割、聚类、去噪、量程和射线追踪沿用库默认值。验证时应对照多帧回波核查遗漏和误占，单独检查低矮障碍、细腿和悬空物体。空闲面积不代表通行能力。
+机载建图将已调平的传感器系 XYZ 和安装高度传给 RTAB-Map 0.23 的 `LocalGridMaker::createLocalMap`。历史关键帧、预览和最终输出共用该入口。局部栅格以地面为高度原点，ICP 和 PCD 保留原传感器系。激光输入投影为 5 cm 二维栅格，障碍高度上限为 0.62 m。地面分割、聚类和去噪沿用 RTAB-Map 默认值，0.23.14 默认使用 `Grid/NormalK=20`，关闭半径去噪。全局栅格由 `OccupancyGrid` 按关键帧位姿清障，`GridGlobal/FootprintRadius=0.075` m。该参数针对 5 cm 栅格选取，改变分辨率时需复核 RTAB-Map 的 1.5 格启用条件。验证时应对照多帧回波核查遗漏和误占，单独检查低矮障碍、细腿和悬空物体。空闲面积不代表通行能力。
 
 AS2_RTAB_SURVEY=1 为隔离仿真选择 RTAB-Map 全局后端。该模式只启动一个建图器，不并行运行旧 Survey。为避免覆盖正式工作地图，评测用独立的 -rtab-lattice 缓存。重建使用未降精度的三维去畸变点云。栅格适配器保留原有高度区间和最近观测，调用 RTAB-Map occupancy2DFromLaserScan、LocalGridCache 和 OccupancyGrid。最终按全图优化位姿重新组装栅格，RTAB-Map transformLaserScan 把三维扫描转换到同一参考系，按原 6.5 cm 体素规格导出 PCD。原点用奇数个栅格宽度抵消库中半格边距，不平移观测。保存兼容性字段 algorithm=FAST-LIO2，并用 backend=RTAB-Map 区分图来源。
 

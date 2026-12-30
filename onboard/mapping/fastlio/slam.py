@@ -2,6 +2,7 @@
 import base64
 import fcntl
 import hashlib
+from io import BytesIO
 import json
 import os
 from collections import Counter
@@ -12,6 +13,7 @@ import secrets
 import shutil
 import signal
 import socket
+import struct
 import sqlite3
 import subprocess
 import sys
@@ -23,9 +25,24 @@ import visual_survey
 
 MAPS = Path('maps')
 LATEST = MAPS / 'as2-latest.json'
-BLOCK = 6144
+# Same fragment size as storage_wire on the shared uSLAM topics. A transfer
+# can span any number of request windows. Existing archives keep their block.
+BLOCK = 8192
 WINDOW = 6
 LIMIT = 120
+LIVO = bool(os.environ.get('AS2_LIVO_ROOT'))
+FRONTEND = 'FAST-LIVO2' if LIVO else 'FAST-LIO2'
+
+
+def stream_hosts():
+    # Linux SIOCGIFADDR. No DNS, network probes or subprocesses on the ROS executor.
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
+        for _, name in socket.if_nameindex():
+            if name == 'lo':
+                continue
+            with suppress(OSError):
+                result = fcntl.ioctl(sock, 0x8915, struct.pack('256s', name.encode()))
+                yield socket.inet_ntoa(result[20:24])
 
 
 def save(path, obj):
@@ -74,7 +91,7 @@ def live_mapper(folder, state, clean):
     try:
         yield proc
         if proc.poll() is None:
-            save(state, dict(phase='processing', algorithm='FAST-LIO2'))
+            save(state, dict(phase='processing', algorithm=FRONTEND))
             with suppress(BrokenPipeError):
                 proc.stdin.write(b'1')
                 proc.stdin.close()
@@ -103,12 +120,13 @@ def record(folder, state, duration=0, build=True, clean=True, session=None, mapp
         while True:
             if session and session.camera.done():
                 session.camera.result()
+                raise RuntimeError('相机录制提前结束')
             if child.poll() is not None:
                 raise RuntimeError(f'rosbag2 exited early ({child.returncode})')
             if shutil.disk_usage(folder.parent).free < 3 * 1024**3:
                 raise RuntimeError('low disk space')
             seconds = int(time.monotonic() - started)
-            if seconds >= (duration or LIMIT) or stop.exists():
+            if stop.exists() or (duration and seconds >= duration) or (not LIVO and seconds >= LIMIT):
                 break
             # Count only newly committed rows. Never subscribe to the sensors twice.
             file = next(folder.glob('*.db3'), None)
@@ -130,6 +148,9 @@ def record(folder, state, duration=0, build=True, clean=True, session=None, mapp
                 status['error'] = '实时建图失败，原始数据仍在录制'
             if session and session.clock:
                 status["cameraClock"] = session.clock
+            if LIVO and build:
+                status["rgb"] = True
+                status["cameraFrames"] = session.frames()
             save(state, status)
             time.sleep(1)
     finally:
@@ -152,8 +173,14 @@ def worker(job, duration=0, build=True, clean=True):
     try:
         with open('logs/acquire.lock', 'a') as lock:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            if LIVO and build:
+                import livo_session
+                camera = livo_session.recording(folder)
+                clean = False
+            else:
+                camera = visual_survey.recording(folder)
             pipeline = live_mapper(folder, state, clean) if build else profile_as2.preview_worker(folder)
-            with pipeline as mapper, visual_survey.recording(folder) as session:
+            with pipeline as mapper, camera as session:
                 elapsed = record(folder, state, duration, build, clean=clean, session=session, mapper=mapper)
                 if session and session.clock:
                     save(state, dict(phase="processing", cameraClock=session.clock, seconds=elapsed))
@@ -175,7 +202,11 @@ def process(job, clean):
         folder = Path('recordings') / job
         with tempfile.TemporaryFile(dir=MAPS) as stream:
             scans = live_mapping.BodyScans(stream)
-            registered = live_mapping.run(folder, scans, clean)
+            if LIVO:
+                import livo_session
+                registered = livo_session.run(folder, scans)
+            else:
+                registered = live_mapping.run(folder, scans, clean)
             finish_job(job, registered, scans)
     except Exception as e:
         save(Path('logs') / (job + '.live-error'), dict(error=str(e)[:120]))
@@ -188,6 +219,8 @@ def finish_job(job, registered, scans):
     camera = Path('recordings') / (job + '.camera.sqlite')
     source = visual_survey.Camera(camera) if camera.exists() else None
     survey = RegisteredSurvey(source)
+    if LIVO:
+        survey.graph.algorithm = 'FAST-LIVO2 + RTAB-Map (VisIcp)'
     timing = dict(cameraClock=source.clock) if source and source.clock else {}
     def progress(cleanup=None):
         save(Path('logs')/(job+'.json'), dict(phase='processing',
@@ -213,12 +246,15 @@ class Adapter:
             raise ValueError('invalid task marker')
         self.nonce = secrets.token_hex(8)
         self.latest = json.loads(LATEST.read_text()) if LATEST.exists() else None
-        self.block = None
         self.snapshots = {}
         self.preview_stamp = None
-        self.sending = None
-        self.end = 0
+        self.reading = None
         self.last = None
+        if LIVO:
+            from nav_calibration import load
+            mount, _ = load()
+            self.level = mount[3:] if mount else None
+            self.addresses = []
 
     def state(self):
         if not self.job:
@@ -241,22 +277,47 @@ class Adapter:
 
     def report(self, force=False):
         state = self.state()
+        if LIVO:
+            state['rgbMapping'] = True
+            state['level'] = self.level
+            state['manualStop'] = True
+            # Wired transfers use these addresses. Wireless transfers use
+            # the paired browser-session SSH relay and ignore the host list.
+            if force:
+                with suppress(OSError):
+                    self.addresses = list(stream_hosts())
+            state['rgbHosts'] = self.addresses
+            job = state.get('job')
+            if job and re.fullmatch('record-[a-f0-9]{12}', job):
+                try:
+                    folder = MAPS / (job+'.rgb')
+                    seq, stamp, points = (folder / 'head').read_text().split()
+                    if min(int(seq), int(stamp), int(points)) < 1 or int(points) < int(seq):
+                        raise ValueError('invalid RGB manifest')
+                    state.update(rgb=True, rgbFrames=int(seq), rgbTime=str(int(stamp)),
+                                 rgbPoints=int(points), rgbComplete=(folder / 'complete').is_file())
+                    if state['phase'] == 'recording':
+                        state['rgbAge'] = round((time.time_ns()-int(stamp))/1e9, 3)
+                except FileNotFoundError:
+                    pass
+                except (OSError, ValueError):
+                    state['rgbError'] = '机载真彩帧清单读取失败'
         if state['phase'] == 'recording' and not state.get('error'):
-            state['algorithm'] = 'FAST-LIO2 · 实时建图' if state.get('build') else '实时预览'
+            state['algorithm'] = FRONTEND + ' · 实时建图' if state.get('build') else '实时预览'
             if state.get('cleanPreview'):
                 failed = (Path('logs') / (self.job + '.preview-error')).exists()
                 state['cleanup'] = '流式清理异常，请检查机载日志' if failed else '流式 DUFOMap + SOR'
-            item = profile_as2.snapshot(self.job)
+            item = None if state.get('rgb') else profile_as2.snapshot(self.job)
             if item:
                 digest, data = item
                 self.snapshots[digest] = data
                 if len(self.snapshots)>4:
                     del self.snapshots[next(iter(self.snapshots))]
-                state['preview'] = dict(size=len(data), block=BLOCK,
-                                        **profile_as2.preview_meta(self.job, digest, data))
+                meta = profile_as2.preview_meta(self.job, digest, data)
+                state['preview'] = dict(size=len(data), block=BLOCK, **meta)
         else:
             self.snapshots.clear()
-            self.sending = None
+            self.reading = None
         if state.get('job') and state['phase'] in ('recorded', 'ready', 'failed'):
             folder = Path('recordings') / state['job']
             with suppress(OSError):
@@ -264,7 +325,7 @@ class Adapter:
                     state['rawBytes'] = sum(p.stat().st_size for p in folder.iterdir() if p.is_file())
         if force or self.last != state:
             self.last = state
-            self.send('AS2MAP ' + json.dumps(dict(state, nonce=self.nonce, limit=LIMIT, captureOptions=True, liveMapping=True, cleanupOptions=True), separators=(',', ':')))
+            self.send('AS2MAP ' + json.dumps(dict(state, nonce=self.nonce, limit=LIMIT, captureOptions=True, liveMapping=True, cleanupOptions=not LIVO), separators=(',', ':')))
 
     def command(self, cmd):
         if len(cmd) > 150:
@@ -286,7 +347,8 @@ class Adapter:
             if duration > LIMIT:
                 return
             self.nonce = secrets.token_hex(8)
-            self.block = None
+            self.reading = None
+            self.snapshots.clear()
             self.job = 'record-' + secrets.token_hex(6)
             save(self.marker, dict(job=self.job))
             with open('logs/' + self.job + '.out', 'xb') as log:
@@ -296,51 +358,55 @@ class Adapter:
             self.report(True)
         elif cmd == 'as2map/stop/' + self.nonce and self.job and self.proc and self.proc.poll() is None:
             Path('logs/' + self.job + '.stop').touch()
-        elif self.job:
-            match = re.fullmatch('as2map/read/([a-f0-9]{64})/([0-5])', cmd)
-            if match and match[1] in self.snapshots:
-                self.sending = match[1], self.snapshots[match[1]], int(match[2])
-        elif self.latest and not self.job:
-            m = re.fullmatch('as2map/read/([a-f0-9]{64})/([0-9]+)', cmd)
-            if not m:
+        elif match := re.fullmatch('as2map/read/([a-f0-9]{64})/([0-9]+)', cmd):
+            self.read_window(match[1], int(match[2]))
+
+    def read_window(self, digest, first):
+        # Reply immediately. The next request acknowledges progress and
+        # provides backpressure without a timer or an unbounded send queue.
+        if self.job:
+            if digest in self.snapshots:
+                self.reading = digest, self.snapshots[digest]
+            if not self.reading or self.reading[0] != digest:
                 return
-            # Only the current capture's two fixed files are addressable.
+            # Pin the requested version across windows, even when newer
+            # snapshots rotate out of the notification cache.
+            data = self.reading[1]
+            if first * BLOCK < len(data):
+                self.send_window(BytesIO(data), digest, first, BLOCK)
+        elif self.latest:
             for name, meta in (('fastlio.pcd' if self.latest.get('native') else 'map.pcd', self.latest),
                                ('poses.json', self.latest.get('trajectory'))):
-                if meta and m[1] == meta['sha'] and int(m[2])*BLOCK < meta['size']:
-                    self.block = name, meta, int(m[2])
-                    self.end = int(m[2]) + WINDOW
+                if meta and digest == meta['sha'] and first * meta['block'] < meta['size']:
+                    with (Path(self.latest['output']) / name).open('rb') as stream:
+                        self.send_window(stream, digest, first, meta['block'])
                     break
 
+    def send_window(self, stream, digest, first, block):
+        stream.seek(first * block)
+        for index in range(first, first + WINDOW):
+            chunk = stream.read(block)
+            if not chunk:
+                break
+            self.send(f'AS2PCD {digest} {index} ' + base64.b64encode(chunk).decode('ascii'))
+
     def tick(self):
-        if self.job and self.proc and self.proc.poll() is None and time.monotonic()-self.started > LIMIT+240:
+        if (not LIVO and self.job and self.proc and self.proc.poll() is None
+                and time.monotonic()-self.started > LIMIT+240):
             os.killpg(self.proc.pid, signal.SIGKILL)
         # The encoder replaces the file atomically. Only open and hash it on
         # change here, leaving the normal one-second status timer intact.
         if self.job and self.last and self.last.get('phase') == 'recording':
             try:
-                stamp = self.job, (Path('logs') / (self.job + '.oct')).stat().st_mtime_ns
+                manifest = (MAPS / (self.job+'.rgb') / 'head' if self.last.get('rgb')
+                            else Path('logs') / (self.job+'.oct'))
+                stamp = self.job, manifest.stat().st_mtime_ns
             except OSError:
                 pass  # First snapshot pending. Never delay outgoing blocks.
             else:
                 if stamp != self.preview_stamp:
                     self.preview_stamp = stamp
                     self.report()
-        if self.sending:
-            digest, data, i = self.sending
-            chunk = data[i*BLOCK:(i+1)*BLOCK]
-            if chunk:
-                self.send(f'AS2PCD {digest} {i} ' + base64.b64encode(chunk).decode())
-            self.sending = (digest,data,i+1) if (i+1)*BLOCK<len(data) else None
-            return
-        if self.block is None:
-            return
-        filename, meta, i = self.block
-        with (Path(self.latest['output']) / filename).open('rb') as f:
-            f.seek(i*BLOCK)
-            data = f.read(BLOCK)
-        self.send('AS2PCD ' + meta['sha'] + ' ' + str(i) + ' ' + base64.b64encode(data).decode())
-        self.block = (filename, meta, i+1) if i+1 < self.end and (i+1)*BLOCK < meta['size'] else None
 
 
 def notify(address, message):
@@ -359,6 +425,7 @@ def serve():
         adapter = Adapter(lambda s: pub.publish(String(data=s)))
         node.create_subscription(String, '/uslam/client_command',
                                  lambda m: adapter.command(m.data), qos_profile_sensor_data)
+        # Only detect local manifest changes here. No data is paced by this timer.
         node.create_timer(.045, adapter.tick)
         node.create_timer(1., adapter.report)
         address = os.environ.pop('NOTIFY_SOCKET', None)

@@ -54,6 +54,19 @@ const running=computed(()=>own.value&&['running','stopping'].includes(ui.job.pha
 const saved=computed(()=>ui.catalog.find(m=>m.id===ui.choice))
 const pcd=computed(()=>viewMode.value&&(saved.value?.mode==='pcd'||saved.value?.hasGrid===false))
 const data=computed(()=>viewMode.value?saved.value:own.value?ui.job:null)
+const nativeJob=ref('')
+watch(()=>saved.value?.pcd||saved.value?.id,async(key,_,cleanup)=>{
+  nativeJob.value=''
+  if(!/^pcd-[a-f0-9]{64}$/.test(key))return
+  const request=new AbortController()
+  cleanup(()=>request.abort())
+  try{
+    const response=await fetch('/api/capture/livo/'+key,{signal:request.signal})
+    if(!response.ok)return
+    const index=await response.json()
+    if(!request.signal.aborted&&index.rgbVerified)nativeJob.value=index.job
+  }catch{ /* Navigation maps and their source RGB are independently available. */ }
+},{immediate:true})
 const staticView=computed(()=>!!data.value?.staticPoints&&showStatic.value&&ui.dim===3)
 const jobTime=ref(0)
 function updateTime(job){
@@ -398,6 +411,7 @@ onBeforeUnmount(()=>{
       <Button variant="outline" size="sm" v-if="other&&real&&job.mode==='survey'" id="mapResume" @click="go('map/'+job.parent)">返回建图任务</Button>
       <a v-if="viewMode&&grid&&real&&patrolGrid(data)"
          id="mapPatrol" :href="patrolMap(bench.links,data.id)" class="map-primary">在机载巡检中打开</a>
+      <a v-if="viewMode&&nativeJob" :href="'./?rgb='+nativeJob">查看真彩地图</a>
       <a v-if="viewMode" :href="bench.links.replay">管理地图</a>
       <a id="mapExport" v-if="viewMode&&(grid||hasCloud)" :href="exportUrl" v-text="pcd?'下载 '+(saved?.format||'PCD'):'导出地图'" download></a>
     </div>

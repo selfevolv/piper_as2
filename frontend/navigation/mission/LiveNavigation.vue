@@ -6,7 +6,7 @@ import {MapPlus,LocateFixed,Map as MapIcon,CornerUpLeft,House,Activity,Radio,Arr
 import LoadingHint from '../../shared/components/LoadingHint.vue'
 import SwitchPrompt from '../../shared/components/SwitchPrompt.vue'
 import {computed,inject,ref,shallowRef,onMounted,onBeforeUnmount,watch} from 'vue'
-import {useRtc} from '../../communication/rtc'
+import {useRtc} from '../../communication/webrtc/rtc'
 import {sensorRequest} from '../../app/workspace.js'
 import {patrolGrid} from '../../app/workspaceRoutes.js'
 import {reconcilePoint} from '../patrol/patrol.js'
@@ -35,7 +35,7 @@ const library=computed(()=>panel.value?.library)
 const containsPoint=xy=>patrolMap.value?.contains(xy)
 function selectMarker(i){
  if(library.value)library.value.select(i)
- else selected.value=i
+ else selected.value=patrol.value&&selected.value===i?-1:i
 }
 
 const bench=inject('bench')
@@ -61,12 +61,15 @@ function syncDrafts(previous,current){
   })
  }
 }
+function resetSelection(){
+ selected.value=patrol.value?-1:points.value.length-1
+}
 function applyPlaces(selection){
  if(locked.value||busy.value)return
  patrol.value=selection.patrol
  points.value=selection.points.map(p=>({...p}))
  if(selection.patrol)loops.value=selection.loops
- selected.value=points.value.length-1
+ resetSelection()
 }
 function addPoint(x,y,yaw=null){
  if(library.value)return library.value.pick(x,y,yaw,()=>patrolMap.value?.dismiss())
@@ -301,6 +304,7 @@ onBeforeUnmount(()=>{bench.navigationSource=null;disposed=true;sequence++;clearT
   </div>
    </div>
    <PatrolMap :batch="panel?.batch" ref="patrolMap" v-if="grid" :grid="grid" :state="current" :pose="pose" :path="path" :locked="locked||busy||panel?.browsingRoutes||panel?.saving"
+     :preview-ortho="requested.get('layer')==='ortho'&&requested.get('mapId')===mapId"
      :cloud-map="maps.find(m=>m.id===mapId&&(m.hasCloud||m.staticPoints))"
      :route-preview="panel?.routePreview" :picking="panel?.picking" :library="!!library&&!panel?.editingRoute" :readonly="panel?.readOnlyRoute" :route="library?.markers??waypoints" :task="taskPresent&&task.mapId===mapId?task:null" @pick="addPoint" :selected="library?library.selected:selected"
      @select="selectMarker" @edit="editStation"/>
@@ -315,7 +319,7 @@ onBeforeUnmount(()=>{bench.navigationSource=null;disposed=true;sequence++;clearT
   <ResizeGrip/>
   <NavigationPanel ref="panel" :contains="containsPoint" @pick="patrolMap?.startPick()" onboard v-model:selected="selected" :unavailable="!mapId" :binding="binding" :points="places" :patrol="patrol"
                    v-model:loops="loops" :locked="busy||locked" :executing="locked"
-                   @orient="patrolMap?.orient()" @mode="patrol=$event;selected=points.length-1" @apply="applyPlaces" @catalog-change="syncDrafts" @change="points=$event"
+                   @orient="patrolMap?.orient()" @mode="patrol=$event;resetSelection()" @apply="applyPlaces" @catalog-change="syncDrafts" @change="points=$event"
                    @edit="(i,key,value)=>editStation(i,{[key]:value})">
    <template #more>
     <Button variant="ghost" size="sm" v-if="fresh&&state.desiredMap?.id===mapId" :disabled="busy||pending||state.cancelling||state.phase==='uploading'" @click="send('unload_map')">卸载机载地图</Button>

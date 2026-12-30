@@ -4,6 +4,9 @@ import json
 import re
 import socket
 import subprocess
+from contextlib import contextmanager
+from threading import Lock
+from unittest.mock import patch
 from ipaddress import IPv4Address, IPv4Interface
 from time import monotonic
 
@@ -147,3 +150,37 @@ def robot_address(target, source=""):
     except ValueError:
         pass
     raise InputError("请填写机械狗的局域网 IPv4 地址或设备序列号。")
+
+
+# The SDK accepts an ICE address but its LAN HTTP requests otherwise follow
+# the OS default route, which may be a VPN. Scope changes to SDK signaling.
+_signaling_lock = Lock()
+
+
+@contextmanager
+def signaling_interface(ip, source):
+    from unitree_webrtc_connect import unitree_auth as auth
+    import requests
+
+    with _signaling_lock:
+        if not source:
+            yield
+            return
+
+        class BoundAdapter(requests.adapters.HTTPAdapter):
+            def init_poolmanager(self, *args, **kwargs):
+                super().init_poolmanager(*args, source_address=(source, 0), **kwargs)
+
+        def probe(host, port, timeout=1.5):
+            try:
+                with socket.create_connection((host, port), timeout, (source, 0)):
+                    return True
+            except OSError:
+                return False
+
+        with requests.Session() as session:
+            session.trust_env = False
+            session.mount("http://"+ip+":", BoundAdapter())
+            session.exceptions = requests.exceptions
+            with (patch.object(auth, "requests", session), patch.object(auth, "_probe_tcp_port", probe)):
+                yield

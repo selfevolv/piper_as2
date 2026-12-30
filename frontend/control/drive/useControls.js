@@ -64,7 +64,7 @@ export function useControls(live, config, capture = ref(false)) {
   const poseKeys = new Map([['KeyW','KeyJ'], ['KeyS','KeyL'], ['KeyA','KeyU'], ['KeyD','KeyO']])
   const control = shallowReactive({
     poseMode:false, busy:'', stopping:false, input:null, result:{allowed:new Set()},
-    live:Boolean(live), grouped:Boolean(live), pose:'normal', notice:'',
+    vr:false, live:Boolean(live), grouped:Boolean(live), pose:'normal', notice:'',
   })
   const settings = createMotionSettings(config)
   const device = live && useDeviceModes(live, control)
@@ -74,7 +74,10 @@ export function useControls(live, config, capture = ref(false)) {
     code, command, group, key:motionButtons[code]?.key, path:motionButtons[code]?.path,
     get label() { return code === 'Escape' && live ? escapeAction().label : name },
     get sdk() { return code === 'Escape' && live ? escapeSdk.value : sdk },
-    get disabled() { return isDisabled(command, this.pressed) },
+    get blocked() { return isDisabled(command, this.pressed) },
+    get disabled() {
+      return (control.vr && command!=='stop' && command!=='emergency-stop') || this.blocked
+    },
     get pressed() {
       const active = control.input
       return control.busy === command || Boolean(active && !active.stopping && [...active.inputs.values()].includes(this))
@@ -100,7 +103,7 @@ export function useControls(live, config, capture = ref(false)) {
   const input = useMotionInput({
     press:pressDirection, release:releaseDirection, cancel:cancelInput, execute:executeCommand,
     active:()=>control.input, holdDelay:live?90:160,
-    canStart:({isPrimary})=>!control.busy && !control.input?.stick && (!control.input || canSteer())
+    canStart:({isPrimary})=>!control.vr && !control.busy && !control.input?.stick && (!control.input || canSteer())
       && (live || (isPrimary && !input.pointers.size)),
     isPose:button=>live && attitudeCommands.has(button.command),
     cancelPose(button,id) {
@@ -114,7 +117,7 @@ export function useControls(live, config, capture = ref(false)) {
   const layoutLocked = computed(() => Boolean(pointers.size || control.input || control.busy || control.stopping || shortcuts?.pending))
   const speedLocked = computed(() => layoutLocked.value || !!live?.blocked)
   const resetOnExit = computed(() => control.poseMode && needsBodyReset())
-  const modeLocked = computed(() => speedLocked.value || Boolean(live.runningKey || live.seatOnly ||
+  const modeLocked = computed(() => control.vr || speedLocked.value || Boolean(live.runningKey || live.seatOnly ||
     (resetOnExit.value && !control.result.allowed.has('body-reset'))))
 
   function changeMode(next) {
@@ -142,7 +145,7 @@ export function useControls(live, config, capture = ref(false)) {
   const shortcuts = live && useShortcuts({live, request, showNotice, postureNames, control, bindings:config.bindings})
   const sticks = live && useSticks({
     set: setWirelessAxes,
-    ready: () => !capture.value && control.grouped && live.canDrive &&
+    ready: () => !control.vr && !capture.value && control.grouped && live.canDrive &&
       !control.busy && !control.stopping && !shortcuts.pending && !shortcuts.editing &&
       !pointers.size && (!control.input || control.input.stick),
   })
@@ -214,10 +217,11 @@ export function useControls(live, config, capture = ref(false)) {
     if (!control.busy && !walking() && !control.stopping) return runCommand('status')
   }
 
-  async function executeCommand(button) {
+  async function executeCommand(button, fromVR=false) {
     const command = button.command
     if (live && command === 'stop') return stopWalking()
     if (command === 'emergency-stop') return handleEscape()
+    if (control.vr && !fromVR) return
     if (control.input?.pose && command === 'body-reset' && !button.disabled) {
       control.input.reset = true
       return centerAttitude()
@@ -228,7 +232,7 @@ export function useControls(live, config, capture = ref(false)) {
       if (pointers.size || walking()) cancelInput()
       if (walking()) return
     }
-    if (control.busy || control.input || button.disabled) return
+    if (control.busy || control.input || (fromVR ? button.blocked : button.disabled)) return
     return runCommand(command)
   }
 
@@ -345,6 +349,7 @@ export function useControls(live, config, capture = ref(false)) {
   }
 
   function pressDirection(button, source) {
+    if (control.vr) return
     if (button.disabled || control.busy || !focused()) return
     const pose = Boolean(live && attitudeCommands.has(button.command))
     if (pose && !live.canDrive) return
@@ -357,9 +362,36 @@ export function useControls(live, config, capture = ref(false)) {
       const inputs = shallowReactive(new Map([[source, button]]))
       control.input = shallowReactive(pose
         ? {pose, inputs, levels: [0, 0], profile: config.poses[control.pose]}
-        : {pose, inputs, held: source !== null, speeds: settings.speeds.value, revision: 0,
-           token: `${Date.now().toString(36)}-${++tokenCounter}-${Math.random().toString(36).slice(2)}`})
+        : newJog(inputs,source !== null))
     }
+    updateInput()
+    return Boolean(control.input && !control.input.stopping)
+  }
+
+  function newJog(inputs,held) {
+    return {pose:false, inputs, held, speeds:settings.speeds.value, revision:0,
+      token:`${Date.now().toString(36)}-${++tokenCounter}-${Math.random().toString(36).slice(2)}`}
+  }
+
+  const byCommand = new Map([...keys.values()].map(button=>[button.command,button]))
+  function moveVR(commands,held) {
+    const active = control.input
+    if (!commands.length) {
+      if (active?.vr) stopMotion(active)
+      return true
+    }
+    // A desktop stop retires this gesture. No new jog until the headset re-centers.
+    if (Boolean(active)!==held || (active && (!active.vr || active.stopping))) return false
+    if (active?.command===commands.join('+')) return true
+    if (active && !canSteer()) return false
+    const inputs = new Map()
+    for (const command of commands) {
+      const button = byCommand.get(command)
+      if (!jogCommands.has(command) || !button || button.blocked) return false
+      inputs.set('vr:'+command,button)
+    }
+    if (active) active.inputs = inputs
+    else control.input = shallowReactive({...newJog(inputs,true),vr:true})
     updateInput()
     return Boolean(control.input && !control.input.stopping)
   }
@@ -529,9 +561,10 @@ export function useControls(live, config, capture = ref(false)) {
       const { response, result } = await request('/api/command/stop', { method: 'POST', keepalive: true }, 2000)
       if (live && response.ok && result.stop_pending) {
         live.trackStop()
-      } else if (!response.ok || !result.acknowledged) {
-        showNotice(result.error || '停止指令未确认，请检查机械狗。')
+        return 'pending'
       }
+      if (response.ok && result.acknowledged) return 'acknowledged'
+      showNotice(result.error || '停止指令未确认，请检查机械狗。')
     } catch {
       showNotice('停止指令未确认，请检查机械狗。')
     } finally {
@@ -554,6 +587,7 @@ export function useControls(live, config, capture = ref(false)) {
       else handleEscape()
       return
     }
+    if (control.vr && event.code !== 'Space') return
     if (capture.value && event.code !== 'Space') {
       const command = keyButton(event.code)?.command
       if (event.shiftKey || !(jogCommands.has(command) || modeCommands.has(command))) return
@@ -624,6 +658,14 @@ export function useControls(live, config, capture = ref(false)) {
     clearTimeout(noticeTimer)
   })
   return {
+    vrActions:{
+      ready:()=>Boolean(control.vr && live.canDrive && !capture.value && focused() &&
+        !document.querySelector('dialog[open]') && !control.poseMode && !control.stopping),
+      move:moveVR,
+      canRecover:()=>!byCommand.get('recovery-stand').blocked,
+      action:command=>executeCommand(byCommand.get(command),true),
+      brake:()=>{ if (control.vr && live.enabled) return stopImmediately() },
+    },
     control, area, keyRows, keyButton, cap, slot, label, changeMode, pickPose, shortcuts, sticks, posture,
     escape, escapeSdk, layoutLocked, speedLocked, modeLocked, resetOnExit, walking,
     refreshState, handleEscape, ...input, focusout, device, executeCommand, ...settings,

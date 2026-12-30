@@ -399,6 +399,9 @@ def main():
 
         if args.start:
             server.center.start(args.start)
+        if args.managed and sys.platform == "win32":
+            # Load BLAS before the parent watcher blocks on the Windows CRT stdin handle.
+            import scipy.linalg
         server.serve("AS2", managed=args.managed, stop_file=None if args.managed else stopfile)
 
 

@@ -1,6 +1,7 @@
-"""Pull a single downsampled factory scan at a time over the paired SSH tunnel."""
-import shlex
+"""Pull one factory scan at a time over the paired SSH tunnel."""
+from contextlib import suppress
 from queue import Empty
+import shlex
 
 import anyio
 from starlette.websockets import WebSocketDisconnect
@@ -75,9 +76,6 @@ def scan(msg):
     xyz = xyz[np.isfinite(xyz).all(axis=1) & (xyz != 0).any(axis=1)]
     if len(xyz):
         source = stamp(msg)
-        # Same 36 KiB raw XYZ budget as the capture preview.
-        if len(xyz) > 3072:
-            xyz = xyz[np.linspace(0,len(xyz)-1,3072,dtype=int)]
         frame = base64.b64encode(xyz.astype('<f4',copy=False).tobytes()).decode('ascii')
 
 with ros_node('as2_live_preview') as node:
@@ -96,7 +94,7 @@ with ros_node('as2_live_preview') as node:
                 if base or height is None:
                     break
         print('XYZ '+json.dumps(dict(data=frame, pose=base, calibrated=height is not None,
-            stamp=str(source) if frame else None)),flush=True)
+            stamp=str(source) if frame else None, **(dict(height=height) if quest else {}))),flush=True)
 """
 
 _ENV = """set -e
@@ -109,13 +107,20 @@ cd ~/as2_platform/current
 exec nice -n 10 python3 -Bu -c """
 
 
-def open_reader(target):
-    command = 'bash -c ' + shlex.quote(_ENV + shlex.quote(_READER))
+def open_reader(target, *, quest=False):
+    reader = 'quest = ' + repr(quest) + '\n' + _READER
+    command = 'bash -c ' + shlex.quote(_ENV + shlex.quote(reader))
     return launch([ssh.SSH[0], *ssh.tunnel_options(target), '-o', 'UpdateHostKeys=no',
                    '-o', 'ClearAllForwardings=yes', *ssh.SSH[1:], command])
 
 
-async def cloud_stream(ws):
+def _project_preview(line):
+    # Keep the first OpenCV import and the projection off the control event loop.
+    from mapping.capture.quest_cloud import project_preview
+    return project_preview(line)
+
+
+async def cloud_stream(ws, *, quest=False):
     await ws.accept()
     owner = ws.app.state.server.session
     peer = owner.conn
@@ -134,7 +139,7 @@ async def cloud_stream(ws):
             if owner.conn is not peer or not peer.is_connected:
                 return await ws.close(code=1000)
             if process is None:
-                process = open_reader(target)
+                process = open_reader(target, quest=quest)
                 lines = read_lines(process.stdout)
             send_line(process, 'next')
             while True:
@@ -145,12 +150,22 @@ async def cloud_stream(ws):
                     break
             if owner.conn is not peer or not peer.is_connected:
                 return await ws.close(code=1000)
-            await ws.send_text(line[4:].strip().decode('ascii'))
+            if not quest:
+                await ws.send_text(line[4:].strip().decode('ascii'))
+                continue
+
+            # Only the headset needs camera projection and paced delivery.
+            projected = await anyio.to_thread.run_sync(_project_preview, line[4:])
+            if owner.conn is not peer or not peer.is_connected:
+                return await ws.close(code=1000)
+            await ws.send_json(projected)
             await anyio.sleep(.2)
     except WebSocketDisconnect:
         pass
     except (OSError, Empty, TimeoutError):
-        await ws.close(code=1011, reason='雷达预览中断，请检查 Orin 连接')
+        # The user may have exited the view while SSH was starting.
+        with suppress(WebSocketDisconnect):
+            await ws.close(code=1011, reason='雷达预览中断，请检查 Orin 连接')
     finally:
         if process is not None:
             with anyio.CancelScope(shield=True):

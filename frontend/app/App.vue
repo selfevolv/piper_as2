@@ -4,12 +4,12 @@ import {useRouter, useRoute} from 'vue-router'
 import {useTheme} from '../shared/renderers/viewTheme.js'
 import {useElementSize, useEventListener, useMediaQuery, useTitle} from '@vueuse/core'
 import {workspaceLinks, workspaceRoute} from './workspaceRoutes'
-import {useDevice} from '../communication/device'
-import {useOrin} from '../communication/orin'
+import {useDevice} from '../communication/device/device'
+import {useOrin} from '../communication/orin/orin'
 import ControlSession from '../control/drive/ControlSession.vue'
 import Environment from '../shared/components/Environment.vue'
-import DeviceLink from '../communication/DeviceLink.vue'
-import DiagnosticsButton from '../communication/DiagnosticsButton.vue'
+import DeviceLink from '../communication/device/DeviceLink.vue'
+import DiagnosticsButton from '../communication/diagnostics/DiagnosticsButton.vue'
 import TaskStatus from '../data/capture/TaskStatus.vue'
 import Preferences from '../shared/components/Preferences.vue'
 import DialogHeading from '../shared/components/DialogHeading.vue'
@@ -20,13 +20,14 @@ import Rail from '../shared/components/Rail.vue'
 import {applyStyles} from './workspaceStyles.js'
 
 const LiveNavigation = defineAsyncComponent(() => import('../navigation/mission/LiveNavigation.vue'))
-const DiagnosticsSheet = defineAsyncComponent(() => import('../communication/DiagnosticsSheet.vue'))
+const DiagnosticsSheet = defineAsyncComponent(() => import('../communication/diagnostics/DiagnosticsSheet.vue'))
 const Physics = defineAsyncComponent(() => import('../simulation/session/Physics.vue'))
 const router = useRouter()
 const route = useRoute()
 const standalone = inject('config').entry === 'sensors'
 const current = computed(() => workspaceRoute(route))
 const page = computed(() => current.value.page)
+const rgbReplay = computed(() => page.value==='collect' && route.name==='data' && !!route.query.rgb && !standalone)
 const active = computed(() => current.value.active)
 const liveNavigation = computed(() => page.value==='patrol' && current.value.env==='real')
 // Keep the simulation surface mounted across driving, capture and navigation tabs.
@@ -47,7 +48,7 @@ watch([()=>device.connected, ()=>page.value==='orin'], ([connected, managing])=>
 const retryPage = ref('')
 watch(()=>route.fullPath,()=>{retryPage.value=''})
 const session = shallowRef(null)
-const manual = computed(() => !standalone && current.value.env==='real' && ['driving','collect'].includes(page.value))
+const manual = computed(() => !standalone && !rgbReplay.value && current.value.env==='real' && ['driving','collect'].includes(page.value))
 const top = ref()
 const {height:barHeight} = useElementSize(top,undefined,{box:'border-box'})
 const blocked = computed(() => {
@@ -175,12 +176,13 @@ useEventListener(document, 'click', event => {
         <h1 :title="layout.detailTitle">{{ layout.detailTitle }}</h1>
       </div>
       <h1 v-else>{{ title }}</h1>
-      <Environment v-if="active!=='replay'&&!['faces','orin','diagnostics','physics','controls-page'].includes(page)"/>
+      <span v-if="rgbReplay" class="ws-parent">录包回放</span>
+      <Environment v-else-if="active!=='replay'&&!['faces','orin','diagnostics','physics','controls-page'].includes(page)"/>
       <div id="navigationSource"></div>
       <div class="headSpace"></div>
       <TaskStatus/>
       <div v-if="liveNavigation||simulator" id="plannerLayout"></div>
-      <DiagnosticsButton v-if="bench.env==='real'&&!standalone"/>
+      <DiagnosticsButton v-if="bench.env==='real'&&!standalone&&!rgbReplay"/>
       <DeviceLink v-if="page==='overview'||page==='faces'||liveNavigation"/>
       <div v-if="simulator" id="simActions"></div>
       <div v-if="page==='physics'" id="physicsActions"></div>

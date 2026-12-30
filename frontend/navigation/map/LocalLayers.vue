@@ -4,7 +4,8 @@ import {Layers,Check,ChevronUp} from '@lucide/vue'
 import Button from '../../shared/ui/Button.vue'
 import {computed,reactive,shallowRef,watch,onBeforeUnmount,ref} from 'vue'
 
-const props=defineProps(['state','planner','structured','objects'])
+const props=defineProps(['state','planner','structured','objects','ortho'])
+const showOrtho=defineModel('showOrtho')
 const emit=defineEmits(['update'])
 const layers=[
  ['plan','全局路径','#70a6ff'],['prediction','局部轨迹','#43ec9d'],
@@ -120,6 +121,9 @@ const gridExpired=computed(()=>props.state?.connected&&props.state.pose&&view.va
    <PopoverContent side="top" align="start" :side-offset="7" :collision-padding="10"
      aria-label="图层显示设置">
     <div class="legend-items">
+    <Button v-if="ortho" variant="ghost" size="sm" type="button" :aria-pressed="showOrtho" @click="showOrtho=!showOrtho">
+     <span class="sample"><i style="background:#b8bfca"/></span>正射影像<Check v-if="showOrtho"/>
+    </Button>
     <Button v-if="structured" variant="ghost" size="sm" type="button" :aria-pressed="show.structure" @click="show.structure=!show.structure">
      <span class="sample"><i style="background:#c1d2df"/></span>空间结构<Check v-if="show.structure"/>
     </Button>

@@ -18,7 +18,6 @@ import uuid
 
 HERE = Path(__file__).resolve().parent
 TOPICS = ['/utlidar/cloud_livox_mid360', '/utlidar/imu_livox_mid360']
-PREVIEW_BYTES = 6 * 6144
 PREVIEW_CODEC = 'pcl-octree'
 
 
@@ -167,7 +166,7 @@ def preview_worker(folder):
 def preview_count(data):
     # PCL frame tag, uint32 frame id, I-frame / voxel grid / colour flags, uint64 leaves.
     # 108-byte header, 257 uint32 frequencies and at least 4 bytes of range data.
-    if (1140 <= len(data) <= PREVIEW_BYTES and data.startswith(b'<PCL-OCT-COMPRESSED>')
+    if (len(data) >= 1140 and data.startswith(b'<PCL-OCT-COMPRESSED>')
             and data[24:27] == b'\x01\x01\x00'):
         return struct.unpack_from('<Q', data, 27)[0]
     return 0
@@ -175,8 +174,7 @@ def preview_count(data):
 
 def snapshot(job):
     try:
-        with (Path('logs') / (job+'.oct')).open('rb') as f:
-            data = f.read(PREVIEW_BYTES + 1)
+        data = (Path('logs') / (job+'.oct')).read_bytes()
     except OSError:
         return None
     if preview_count(data):
@@ -185,8 +183,7 @@ def snapshot(job):
 
 def preview_meta(job, digest, data):
     meta = dict(sha=digest, encoding=PREVIEW_CODEC, points=preview_count(data))
-    # Float32 XYZ keeps the complete AS2MAP manifest under the 4096-byte
-    # bridge limit without increasing the six-block point cloud window.
+    # Float32 XYZ keeps the AS2MAP manifest under the 4096-byte bridge limit.
     with suppress(OSError):
         with (Path('logs') / (job+'.track')).open('rb') as f:
             sha, track = f.read(32), f.read(128*12+1)

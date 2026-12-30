@@ -8,7 +8,6 @@ import re
 import shutil
 import tempfile
 import threading
-import time
 from uuid import uuid4
 from zipfile import ZipFile, ZIP_DEFLATED
 
@@ -26,7 +25,7 @@ from data.quality.bag_quality import recording_timing
 from mapping.registration.local_map import (FILES, PCD, catalog_map, cloud_file, encode_cloud, map_files,
                         open_map, read_cloud, standalone_clouds)
 from mapping.registration.survey import SurveyBuilder, available
-from mapping.registration.builder import GridBuilder, bag_scans
+from mapping.registration.builder import bag_scans
 from mapping.registration.lio_projection import FastLioBuilder
 from data.replay.activities import record_mapping
 from data.library.asset_metadata import check_revision, source_metadata
@@ -80,7 +79,7 @@ def write_map(folder, info, grid, xyz, poses, registration):
     meta = grid.copy()
     pixels = np.asarray(meta.pop("pixels"), dtype=np.uint8).reshape(meta["height"], meta["width"])
     save_grid(folder, pixels, meta["resolution"], meta["origin"])
-    digest = grid_io.read_map(folder, max_cells=GridBuilder.size**2, include_pixels=False)["version"]
+    digest = grid_io.read_map(folder, include_pixels=False)["version"]
     info.update(frame="map", version=digest)
     trajectory = json.dumps(poses, allow_nan=False).encode()
     (folder/"poses.json").write_bytes(trajectory)
@@ -213,7 +212,7 @@ class Maps:
             if self.state["phase"] in ("running", "stopping", "ready"):
                 raise ValueError("本机有未结束的建图任务，请先结束当前任务")
             dataset = linked_recording(job)
-            self._start(FastLioBuilder(.1), "onboard", dataset, name="机载地图 " + job[7:],
+            self._start(FastLioBuilder(), "onboard", dataset, name="机载地图 " + job[7:],
                         stage="verify", pcd=pcd, remote=job, dataset=dataset)
             return self.status()
 
@@ -224,7 +223,7 @@ class Maps:
     def _start(self, builder, mode, source, **extra):
         self.builder = builder
         self.preview = self.cloud_preview = None
-        params = dict(resolution=builder.resolution, gridSize=builder.size)
+        params = dict(resolution=builder.resolution, gridSource="RTAB-Map")
         algorithm = "原厂点云 + RTAB-Map" if mode == "survey" else "FAST-LIO2"
         self.state = dict(id=uuid4().hex, mode=mode, source=source, resolution=builder.resolution,
                           algorithm=algorithm, params=params,
@@ -416,7 +415,7 @@ class Maps:
             self.center.release_onboard()
 
     def _derive(self):
-        """Project the synchronized scans only onto their verified native trajectory."""
+        """Verify the native raster and all corresponding acquisition timestamps."""
         problem = ""
         failed = False
         builder = self.builder
@@ -435,18 +434,15 @@ class Maps:
                 problem = "缺少点云或 IMU 时序校验"
             elif any(s["gaps"] or s["lag_ms"] > 280 for s in quality.values()):
                 problem = "录包存在时间缺口或积压，请在数据中心复核"
-            published = 0
-            for stamp, points, gravity, original in bag_scans(dataset):
+            for stamp, original in bag_scans(dataset):
                 if self.stop.is_set():
                     break
-                builder.add(stamp, points, gravity)
+                builder.add(stamp)
                 if not builder.poses:
                     continue
                 with self.lock:
                     self.state["original"] = original
-                if time.monotonic()-published >= .35:
-                    self._publish()
-                    published = time.monotonic()
+                    self.state["frames"] = len(builder.poses)
                 if len(builder.poses) == len(builder.stamps):
                     break
         except ValueError as exc:
@@ -455,9 +451,9 @@ class Maps:
         except Exception:
             failed = True
             logging.exception("AS2 mapping")
-            problem = "点云读取或栅格投影失败"
+            problem = "RTAB-Map 原图或轨迹读取失败"
         try:
-            if self.builder.poses:
+            if not failed and len(builder.poses) == len(builder.stamps):
                 self._publish()
         except Exception:
             logging.exception("AS2 map preview")

@@ -10,7 +10,6 @@ from zipfile import ZipFile
 import numpy as np
 
 from mapping.grid.grid_io import read_map
-from mapping.registration.builder import GridBuilder
 from mapping.registration.local_map import read_reference_map, cloud_file
 from mapping.registration.survey_merge import merge_survey
 
@@ -45,7 +44,6 @@ def fingerprint(folder):
 
 
 class SurveyBuilder:
-    size = GridBuilder.size
 
     def __init__(self, folder, parent, data):
         kind, seconds = data.get("kind"), data.get("seconds")
@@ -116,6 +114,8 @@ class SurveyBuilder:
             raise ValueError("采集期间原图已变化，请重新采集")
 
     def unpack(self, archive):
+        if "grid.bin" not in archive.namelist():
+            raise ValueError("机载补扫未提供 RTAB-Map 栅格，请更新续建服务")
         meta = json.loads(archive.read("result.json"))
         poses = meta.pop("frames")
         scans = []
@@ -126,7 +126,8 @@ class SurveyBuilder:
             scans.append(local @ pose[:3, :3].T + [*pose[:2, 3], 0])
         self.memory = archive.read("memory.db")
         self.result, self.xyz, self.poses, self.registration = merge_survey(
-            self.folder, scans, poses, self.options["kind"], self.options["radius"])
+            self.folder, scans, poses, self.options["kind"], self.options["radius"],
+            raster=archive.read("grid.bin"))
         self.stats = dict(meta, observedCells=self.registration["observedCells"],
                           memorySha256=hashlib.sha256(self.memory).hexdigest())
         self.registration.update(self.stats, topic="/utlidar/cloud_deskewed", poseTopic="/utlidar/robot_pose")

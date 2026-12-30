@@ -16,9 +16,10 @@ def package_files(module):
                  ROOT/"onboard/deployment/common/env.sh"]
         return files
     if module == "ssh":
+        from scripts.setup.setup_kcp import SOURCE_FILES
         files = [ROOT/"onboard/deployment/common"/name for name in
                  ("ssh_service.py", "as2-ssh.service", "env.sh")]
-        return files + [ROOT/"scripts/data/storage_wire.py"]
+        return files + [ROOT/"scripts/data/storage_wire.py", ROOT/"scripts/data/ssh_kcp.py", *SOURCE_FILES]
     if module == "cbf":
         files = [ROOT/"onboard/control/cbf_preview.py", ROOT/"onboard/control/as2-cbf-preview.service",
                  ROOT/"shared/cbf.py"]

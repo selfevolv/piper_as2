@@ -1,53 +1,42 @@
-# AS2 移动作业机器人
+# AS2 × PiPER 硬件
 
-当前以 **AS2 EDU、无顶轨 Orin、标准版 PiPER 和机头双目** 的低位收纳方案为整理对象。它用于静态空间检查，尚无可加工图纸、额定载荷或整机防护验证。控制软件和运动仿真见[工作台主目录](../README.md)。
+## 巡检样机
 
-## 设计资料
+当前装配为 **AS2 EDU、标准版 PiPER、12 Ah 紧凑电池仓和低位检测舱**。模型用于静态布置、检修空间检查和零件试装。传感器、接头和线束为占位估模，尚未验证采样性能、供电、载荷、密封或实机运动。未取得矿用或防爆认证。
 
-| 目录 | 内容 |
-| --- | --- |
-| [01 概念草图](design/01-concepts/) | 整机造型、展开与收纳姿态草图 |
-| [02 整机三视图](design/02-views/README.md) | 俯视、侧视、正视及剖面，已整理装配基准 |
-| [03 内部布局](design/03-layout/README.md) | 高低位方案、设备空间、重心、供电与防护 |
-| [04 结构爆炸图](design/04-exploded/README.md) | 子系统拆分、部件来源与装配关系 |
-| [05 零件设计](design/05-parts/d2-adapter.md) | D2 底座估模依据与 PiPER 试装 |
-
-## 模型入口
-
-在 `hardware/` 下使用 `uv run --locked python` 加表中的脚本和参数。生成文件位于 `build/`，不纳入版本管理。
-
-| 用途 | 脚本 | 离线预览 | STEP 范围 |
-| --- | --- | --- | --- |
-| [开放三舱](design/03-layout/README.md#开放三舱装配) | [cad/open_bay.py](cad/open_bay.py) | `as2_open_bay.html` | `open_bay.step`，新增结构及设备 |
-| 低位整机 | [cad/transport.py](cad/transport.py) | `as2_transport.html` | `transport.step`，新增件及计算单元，不含原厂整机网格 |
-| 无顶轨计算单元 | [cad/orin.py](cad/orin.py) | `orin.html` | `orin.step`，[外形与面板估模](design/03-layout/README.md#无顶轨计算单元) |
-| 空背桥接板对照 | [cad/assembly.py](cad/assembly.py) | `as2_piper.html` | 仅桥接板占位 |
-| 高位背架双目对照 | [cad/expansion.py](cad/expansion.py) | `as2_piper_expansion.html` | `expansion.step`，含高侧舱占位 |
-| 高位机头双目对照 | `cad/expansion.py --head-stereo` | `as2_piper_expansion_head.html` | `expansion_head.step`，含高侧舱占位 |
-| D2 底座估模 | [cad/d2_adapter.py](cad/d2_adapter.py) | `as2_d2_estimate.html` | `as2_d2_plate_estimate.step`，仅底板 |
-| PiPER 试装 | [cad/d2_piper.py](cad/d2_piper.py) | `as2_d2_piper.html` | `d2_piper.step`，新增件 |
-
-整机同名 GLB 采用米制、Y 向上。URDF 保留原厂关节，以 AS2 的 `base_link` 为根，PiPER 名称加 `piper_` 前缀。读取时保留同目录 STL 和相邻的 `../references/`。URDF 不保存展示关节角。占位件只有显示几何，未定义惯量和碰撞体。
-
-## 技术路线
-
-采用 **Python 3.12、CadQuery 2.8.0 和 uv**。自制零件和装配位置以 Python 源文件为准。使用 FreeCAD 审查 STEP 和制作工程图，使用现有 MuJoCo 环境检查运动干涉。详细比较见[工具选型与实测依据](docs/cad-selection.md)。
-
-在本目录执行以下命令，按锁文件建立独立环境并检查 CAD 内核。
+在 `hardware/` 目录运行以下命令。脚本直接读取本仓库的原厂 URDF、STL 和零件定义，首次运行也无需预先生成任何装配文件。
 
 ```powershell
-$env:UV_CACHE_DIR = Join-Path $PWD "../../.cache/uv-cad"
-uv sync --locked
-uv run --locked python -c "import cadquery as cq; print(cq.__version__, cq.Workplane().box(1,1,1).val().isValid())"
+uv run --locked python cad/compact_power.py
 ```
 
-## 从接口到交付
+打开 `build/inspection_12ah/assembly.html` 默认查看整机。可切换到内部布局、电池盒、打印摆放和插头避让视图。再次运行会更新同目录的生成文件。源代码和[原厂参考资料](references/README.md)纳入版本管理，`build/` 下的输出留在本机。
 
-| 位置 | 内容与约定 |
+| 文件 | 范围与单位 |
 | --- | --- |
-| `references/` | 记录设备型号、图纸版次、实测基准和来源。保留第三方许可信息。 |
-| `cad/` | 定义接口、零件和装配体。长度用毫米，角度用度。相同接口由零件与装配共享。 |
-| `drawings/` | 保存工程图源文件。几何修改回到建模代码完成，重新导入后复核尺寸标注。 |
-| `build/` | 存放可重建的 STEP、预览和仿真网格。正式加工交付使用同一修订版的 STEP、PDF 工程图与物料清单。 |
+| `assembly.html`、`assembly.glb` | 整机、检测舱、走线和检修空间。GLB 使用米，Y 轴向上。 |
+| `compact_power.step` | 电池仓和外罩改件总成，保留装配坐标，单位为毫米。原厂网格和臂座插头量规仅在整机预览中显示。 |
+| 单件 STEP、STL | 电池底托、上盖、前罩、左右后罩和检修盖共六件。STEP 保留装配位置，电池盒两件的 STL 已调整打印朝向。 |
+| `battery_256.3mf` | 上盖和底托的试打排版。 |
 
-向仿真传递位姿时写明父子坐标系、原点与轴向，按目标格式转换单位。仿真网格用于空间检查，安装孔和螺纹尺寸需追溯到设备图纸或实测记录。
+## 按部件查源码
+
+| 部件 | 实现 |
+| --- | --- |
+| 整机装配和导出 | [生成入口](cad/compact_power.py) · [AS2、PiPER 和 Orin 线束](cad/assembly.py) · [离线查看器](cad/compact_power.js) |
+| 承载结构 | [原厂导轨、L 型座和双梁](cad/mounts.py) · [内轨和机械臂转接板](cad/four_rails.py) |
+| 检测舱 | [气体、颗粒物、温湿度传感器和泵管路](cad/inspection_pod.py) |
+| 电池与检修 | [电池仓和接头](cad/battery.py) · [外罩和检修盖](cad/inspection_shell.py) |
+| 共用几何 | [螺钉、槽内螺母、开孔和线束](cad/geometry.py) |
+
+CAD 以机背双轨顶面中点 `rail_mid` 为原点，X 向前、Y 向左、Z 向上，单位为毫米。两根 350 mm 外梁沿 X 从 −270 延伸至 +80。检测舱中心 X 为 −232，电池仓中心 X 为 −137。PiPER 六轴使用零位，模型未计入稳压器。GLB 中的个别部件保留质量估算，不能据此推算整机载荷。
+
+## 装配与试打
+
+每侧一条一体式 L 型座，侧面和底部各用两颗 M5×12 和 1 mm 平垫。两组孔距均为 82 mm，底部沉孔留底 6 mm。电池为 185 × 76 × 64.5 mm 占位，上盖与底托共用左右各两颗 M5×20，孔距 58 mm。原厂槽形、配合公差、螺纹和线缆弯折空间均需实物复核。
+
+### 电池盒试打
+
+`battery_256.3mf` 是两个独立零件的几何排版，不带打印机配置。两件相隔 10 mm，合计占地 182 × 200 mm。单件 STL 也已按同样朝向导出。上盖顶面、底托放电池的平面分别朝下，安装脚朝上。STEP 保留装配坐标。
+
+Slic3r 1.3.0 试切使用 0.4 mm 喷嘴、0.2 mm 层高、4 道壁、20% 填充、关闭支撑。仅检查了这两件的切片。实打先空装，检查端部每侧 0.4 mm 配合间隙、螺孔、软垫和接线后的弯折空间。上盖右端开槽，可让导线随电池留在底托上。顶面与机械臂间的间隙不足以在零位直接提盖。

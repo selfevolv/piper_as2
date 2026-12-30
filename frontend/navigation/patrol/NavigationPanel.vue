@@ -96,7 +96,10 @@ function editRoute(r,copy){
 function compose(ids){
   startDraft(ids.map(pointId=>fromStop({pointId,action:props.onboard?'arrive':'dwell'},byId.value)))
 }
-function startAt(x,y,yaw){startDraft([{x,y,yaw,action:props.onboard?'arrive':'dwell'}])}
+function startAt(x,y,yaw){
+  startDraft([])
+  nextTick(()=>editor.value?.pick(x,y,yaw))
+}
 function finishDraft(saved){
   const origin=returnTab.value
   seed.value=null
@@ -199,7 +202,7 @@ watch([requested,store,locked],([req,data,block])=>{
   </aside>
 </template>
 
-<style src="../../shared/styles/navigation-panel.css"></style>
+<style src="./navigation-panel.css"></style>
 
 <style scoped>
 .navigationPanel.browsing>:not(.navTabs,.pointLibrary,.routeLibrary,.routeEditor,.navCatalog){display:none}

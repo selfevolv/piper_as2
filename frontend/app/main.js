@@ -10,7 +10,7 @@ async function start() {
   if (!response.ok) throw Error('无法读取工作台配置')
   const config = await response.json()
   const tools = {
-    diagnostics: () => import('../communication/ConnectionDiagnostics.vue'),
+    diagnostics: () => import('../communication/diagnostics/ConnectionDiagnostics.vue'),
     onboard: () => import('./Onboard.vue'),
   }
   const tool = tools[config.entry]
@@ -19,14 +19,14 @@ async function start() {
   if (tool) {
     await import('../shared/styles/sidebar.css')
     await import('../shared/styles/as2.css')
-    if (config.entry === 'diagnostics') await import('../shared/styles/webrtc.css')
+    if (config.entry === 'diagnostics') await import('../communication/diagnostics/webrtc.css')
   } else {
     const data = () => import('../data/library/Data.vue')
     const routes = config.entry === 'sensors' ? [{path:'/', name:'data', component:data}] : [
       {path:'/', name:'overview', component:() => import('./Overview.vue')},
-      {path:'/faces', name:'faces', component:() => import('../perception/FaceEnrollment.vue')},
-      {path:'/orin', name:'orin', component:() => import('../communication/OrinStatus.vue')},
-      {path:'/diagnostics', name:'diagnostics', component:() => import('../communication/ConnectionDiagnostics.vue')},
+      {path:'/faces', name:'faces', component:() => import('../perception/camera/FaceEnrollment.vue')},
+      {path:'/orin', name:'orin', component:() => import('../communication/orin/OrinStatus.vue')},
+      {path:'/diagnostics', name:'diagnostics', component:() => import('../communication/diagnostics/ConnectionDiagnostics.vue')},
       {path:'/real', name:'driving', component:() => import('../control/drive/Drive.vue')},
       {path:'/storage', redirect:'/sensors/?replay=latest#onboard'},
       // A bare alias of /simulation makes an exit from /lab to the operator

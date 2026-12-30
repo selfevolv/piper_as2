@@ -1,4 +1,4 @@
-"""Stage the LiDAR-only AS2MAP adapter. Keep the AS2SUR service independent."""
+"""Stage the AS2MAP adapter. Keep the AS2SUR service independent."""
 import argparse
 from pathlib import Path
 import sys
@@ -74,8 +74,12 @@ if __name__ == '__main__':
     out = args.output
     out.mkdir(exist_ok=True)
     files = {p.name:p.read_text(encoding='utf8') for p in package_files('slam') if p.suffix=='.py'}
-    for name in ('native_dufo.py','record.py','run-dufo.sh','requirements-arm64.txt','install-runtime.sh'):
+    for name in ('native_dufo.py','record.py','run-dufo.sh','requirements-arm64.txt','install-runtime.sh',
+                 'livo_session.py','livo_camera.py','rgb_send.py'):
         files[name] = (HERE/name).read_text(encoding='utf8')
+    livo = HERE.parents[2]/'simulation/fastlivo2'
+    files['livo_config.py'] = (livo/'livo_config.py').read_text(encoding='utf8')
+    files['livo_survey.py'] = (livo/'survey.py').read_text(encoding='utf8')
     adapt(files)
     for name, text in files.items():
         if name.endswith('.py'):

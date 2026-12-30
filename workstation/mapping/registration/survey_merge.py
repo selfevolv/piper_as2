@@ -4,20 +4,19 @@ import math
 
 import numpy as np
 
-from mapping.grid.grid import FREE, UNKNOWN, classify, counts, vote
+from mapping.grid.grid import FREE, OCCUPIED, UNKNOWN, counts
 from mapping.grid.grid_io import read_map
-from mapping.registration.builder import GridBuilder
 from mapping.registration.local_map import read_reference_map
 
 
-def merge_survey(folder, xyz, poses, kind, radius=None):
+def merge_survey(folder, xyz, poses, kind, radius=None, *, raster):
     """Each xyz frame and its sensor pose already share the parent's map frame."""
     if kind not in ("extend", "patch") or len(xyz) != len(poses) or not poses:
         raise ValueError("需要逐帧配对的点云和轨迹")
     patch = kind == "patch"
     if patch and (not isinstance(radius, (int, float)) or not math.isfinite(radius) or radius <= 0):
         raise ValueError("补扫半径无效")
-    base = read_map(folder, max_cells=GridBuilder.size**2)
+    base = read_map(folder, max_cells=16 * 1024**2)
     metadata = json.loads((folder / "registration.json").read_bytes())
     height = metadata.get("lidarHeight")
     if metadata.get("heightFrame") != "ground" or not isinstance(height, (float, int)) or not math.isfinite(height):
@@ -55,15 +54,30 @@ def merge_survey(folder, xyz, poses, kind, radius=None):
             cells = indices(points)
             low = np.minimum(low, cells.min(axis=0))
             high = np.maximum(high, cells.max(axis=0) + 1)
-            frames.append((points, position[:2]))
+            frames.append(points)
 
     width, height_cells = map(int, high - low)
-    if width * height_cells > GridBuilder.size**2:
+    if width * height_cells > 16 * 1024**2:
         raise ValueError("续建结果超过栅格容量")
-    layers = np.zeros((3, height_cells, width), dtype=np.uint32)
-    for points, position in frames:
-        vote(layers, points, position, *(indices(points) - low).T)
-    observed = classify(*layers)
+    # Sample native RTAB cells at the parent grid's world-space cell centres.
+    # Respect parent coordinates, even for historical 10 cm maps.
+    gx, gy, rows, cols = np.frombuffer(raster, "<f8", count=4)
+    if (not np.isfinite([gx, gy, rows, cols]).all() or rows < 1 or cols < 1
+            or int(rows) != rows or int(cols) != cols or rows*cols != len(raster)-32):
+        raise ValueError("RTAB-Map 补扫栅格尺寸错误")
+    native = np.frombuffer(raster, "i1", offset=32).reshape(int(rows), int(cols))
+    if not np.isin(native, [-1, 0, 100]).all():
+        raise ValueError("RTAB-Map 补扫栅格值无效")
+    xs = origin[0] + (np.arange(low[0], high[0])+.5)*resolution
+    ys = origin[1] + (np.arange(low[1], high[1])+.5)*resolution
+    ix = np.floor((xs-gx)/.05).astype(int)
+    iy = np.floor((ys-gy)/.05).astype(int)
+    valid_x, valid_y = (ix >= 0) & (ix < cols), (iy >= 0) & (iy < rows)
+    cells = native[np.ix_(iy[valid_y], ix[valid_x])]
+    observed = np.full((height_cells, width), UNKNOWN, dtype=np.uint8)
+    observed[np.ix_(valid_y, valid_x)] = np.select([cells == 0, cells == 100], [FREE, OCCUPIED], UNKNOWN)
+    if patch:
+        observed[(xs-center[0])**2 + (ys[:, None]-center[1])**2 > radius**2] = UNKNOWN
     pixels = np.full_like(observed, UNKNOWN)
     x, y = -low
     pixels[y:y+size[1], x:x+size[0]] = np.reshape(base["pixels"], size[::-1])
@@ -73,7 +87,7 @@ def merge_survey(folder, xyz, poses, kind, radius=None):
     if not changed.any():
         raise ValueError("补扫范围内没有足够观测" if patch else "没有新观测覆盖未知区域")
 
-    # Remove old obstacle returns only where repeated ground hits cleared a column.
+    # Remove old obstacle returns only where RTAB-Map cleared a column.
     # Retain upper structure, ground and all points outside the patch.
     if patch:
         ids = np.flatnonzero(region(reference) & (reference[:, 2] >= .10) & (reference[:, 2] <= 1.20))
@@ -81,10 +95,10 @@ def merge_survey(folder, xyz, poses, kind, radius=None):
         reference = np.delete(reference, ids[observed[j, i] == FREE], axis=0)
     pixels[changed] = observed[changed]
     additions = []
-    for points, _ in frames:
+    for points in frames:
         i, j = (indices(points) - low).T
         additions.append(points[changed[j, i]])
-    added = np.concatenate(additions)
+    added = np.concatenate(additions) if additions else np.empty((0, 3), dtype=np.float32)
     # Keep an actual return per voxel; averaging may move samples across the crop.
     def voxels(points):
         return np.floor((points - [*origin, 0]) / resolution).astype(np.int32)

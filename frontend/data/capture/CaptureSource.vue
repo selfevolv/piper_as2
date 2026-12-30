@@ -1,6 +1,6 @@
 <script setup>
 import Switch from '../../shared/ui/Switch.vue'
-defineProps({locked:Boolean,limit:Number,liveMapping:Boolean,cleanupOptions:Boolean})
+defineProps({locked:Boolean,limit:Number,manualStop:Boolean,liveMapping:Boolean,cleanupOptions:Boolean})
 const cleanPreview=defineModel('cleanPreview',{type:Boolean,default:true})
 const build=defineModel('build',{type:Boolean,default:true})
 const duration=defineModel('duration',{type:Number,default:0})
@@ -10,7 +10,7 @@ const duration=defineModel('duration',{type:Number,default:0})
   <div class="captureOptions">
     <label for="captureDuration">采集时长</label>
     <select id="captureDuration" v-model.number="duration" :disabled="locked">
-      <option :value="0">手动结束{{ limit?'（最长 '+limit+' 秒）':'' }}</option>
+      <option :value="0">手动结束{{ !manualStop&&limit?'（最长 '+limit+' 秒）':'' }}</option>
       <option v-for="n in [15,30,60,120].filter(n=>!limit||n<=limit)" :key="n" :value="n">
         {{ n<60?n+' 秒':n/60+' 分钟' }}
       </option>

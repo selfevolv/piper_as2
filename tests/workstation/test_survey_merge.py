@@ -28,6 +28,12 @@ class SurveyMerge(unittest.TestCase):
         self.reference = np.array([[.15, .05, .5], [.15, .05, 2.], [.55, .05, .5], [1.95, .05, .5]], "f")
         (self.folder / "room.pcd").write_bytes(encode_cloud(dict(zip("xyz", self.reference.T)), "pcd"))
         (self.folder / "registration.json").write_text('{"heightFrame":"ground","lidarHeight":0.4}')
+        native = np.full((4, 44), -1, dtype=np.int8)
+        native[:2, :2] = 100
+        native[:2, 6:8] = 0
+        native[:2, 8:10] = 100
+        native[:2, -2:] = 0
+        self.raster = np.array([-.2, 0., *native.shape], "<f8").tobytes() + native.tobytes()
         self.original = {p.name: p.read_bytes() for p in self.folder.iterdir()}
         pose = np.eye(4)
         pose[:3, 3] = [.15, .05, .4]
@@ -38,7 +44,7 @@ class SurveyMerge(unittest.TestCase):
         self.assertEqual(self.original, {p.name: p.read_bytes() for p in self.folder.iterdir()})
 
     def test_patch_preserves_unseen_and_outside(self):
-        grid, cloud, _, registration = merge_survey(self.folder, self.scans, self.poses, "patch", .6)
+        grid, cloud, _, registration = merge_survey(self.folder, self.scans, self.poses, "patch", .6, raster=self.raster)
         self.base[0, 1:3] = FREE, OCCUPIED
         self.assertEqual(grid["pixels"], self.base.ravel().tolist())
         np.testing.assert_array_equal(cloud[:3], self.reference[1:])
@@ -46,7 +52,7 @@ class SurveyMerge(unittest.TestCase):
         self.assertEqual(registration["observedCells"], 2)
 
     def test_extend_keeps_known_cells_and_coordinates(self):
-        grid, cloud, _, _ = merge_survey(self.folder, self.scans, self.poses, "extend")
+        grid, cloud, _, _ = merge_survey(self.folder, self.scans, self.poses, "extend", raster=self.raster)
         self.assertEqual(grid["origin"], [-.2, 0])
         self.assertEqual(grid["width"], 22)
         self.base[0, 2] = OCCUPIED
@@ -55,9 +61,9 @@ class SurveyMerge(unittest.TestCase):
         self.assertEqual(grid["pixels"], expected.ravel().tolist())
         np.testing.assert_array_equal(cloud[:4], self.reference)
 
-    def test_single_dense_hit_is_not_three_votes(self):
-        with self.assertRaisesRegex(ValueError, "观测"):
-            merge_survey(self.folder, [np.tile(self.scans[0], (8, 1))], self.poses[:1], "patch", .6)
+    def test_partial_native_grid_is_rejected(self):
+        with self.assertRaisesRegex(ValueError, "尺寸"):
+            merge_survey(self.folder, self.scans, self.poses, "patch", .6, raster=self.raster[:-1])
 
     def test_job_publishes_only_a_new_child_and_keeps_database(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -69,14 +75,14 @@ class SurveyMerge(unittest.TestCase):
             center = Mock()
             maps = Maps(center, Path(tmp))
             payload = {"result.json": json.dumps(dict(frames=self.poses, joined=False, received=3)),
-                       "memory.db": b"rtab"}
+                       "memory.db": b"rtab", "grid.bin": self.raster}
             for i in range(3):
                 payload[f"{i+1}.xyz"] = (self.scans[i] - [.15, .05, 0]).astype("<f4").tobytes()
 
             def receive(builder, stop):
                 from mapping.registration.survey import fingerprint
                 builder.base = fingerprint(folder)
-                builder.unpack(Mock(read=payload.__getitem__))
+                builder.unpack(Mock(read=payload.__getitem__, namelist=payload.keys))
 
             with patch.object(SurveyBuilder, "run", receive):
                 job = maps.action(dict(op="survey", id=key, seconds=6, kind="patch", radius=.6))

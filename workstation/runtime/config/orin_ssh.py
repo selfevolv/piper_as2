@@ -1,5 +1,4 @@
 """Local setup for the default Orin. Never read or transport private key contents."""
-from base64 import b64decode
 from pathlib import Path
 import re
 import subprocess
@@ -9,9 +8,11 @@ from threading import Lock
 from scripts.deployment.ssh import SSH, tunnel_options, wired_bind, WiredUnavailable
 from runtime.config.as2_config import local_device
 from runtime.config.as2_target import directory
+from runtime.config.ssh_enrollment import Enrollment, fingerprint, host_key
 
 BOARD = "192.168.123.18"
 LOCK = Lock()
+pending = None
 
 
 def identities(folder):
@@ -31,17 +32,13 @@ def settings():
     return values
 
 
-def host_key(value):
-    parts = value.split()
-    if len(parts) < 2 or parts[0] != "ssh-ed25519":
-        raise ValueError("请输入以 ssh-ed25519 开头的机载主机公钥")
+def login_key(folder, identity):
+    if identity not in identities(folder):
+        raise ValueError("请选择本机已有的 SSH 密钥对")
     try:
-        raw = b64decode(parts[1], validate=True)
+        return host_key((folder / (identity + ".pub")).read_text(encoding="utf-8"))
     except ValueError:
-        raw = b""
-    if len(raw) != 51 or not raw.startswith(b"\x00\x00\x00\x0bssh-ed25519\x00\x00\x00\x20"):
-        raise ValueError("机载主机公钥格式无效")
-    return " ".join(parts[:2])
+        raise ValueError("无线申请需要 Ed25519 个人公钥") from None
 
 
 def create(folder, identity, public):
@@ -104,7 +101,6 @@ def change(folder, match, identity, previous):
 
 
 def save_pairing(path, key):
-    # Only an authorized wired login can read the existing tunnel secret.
     # Publish a complete file without replacing another device's pairing.
     if len(key) != 32:
         raise ValueError("机载配对文件格式异常，请管理员核对无线 SSH 服务")
@@ -120,10 +116,41 @@ def save_pairing(path, key):
                 raise ValueError("本机已有不同的配对记录，已保留原文件。请核对默认设备") from None
 
 
-def setup(action, identity="", public="", previous="", *, target=None):
+def check_enrollment_target(cfg, identity):
+    if (cfg["hostname"], cfg["user"], cfg["port"]) != (BOARD, "unitree", "22"):
+        raise ValueError("请核对 as2-edu 配置")
+    if Path(cfg.get("identityfile", "")).expanduser() != Path.home() / ".ssh" / identity:
+        raise ValueError("请先保存所选登录密钥")
+
+
+def setup(action, identity="", public="", previous="", approval="", *, target=None):
+    global pending
     folder = Path.home()/".ssh"
+    pairing = directory("default") / "ssh.key"
+    invitation = {}
     with LOCK:
         cfg = settings()
+        if action in ("enroll", "accept"):
+            if cfg["hostname"] != "as2-edu":
+                check_enrollment_target(cfg, identity)
+            if pairing.exists() or pairing.is_symlink():
+                raise ValueError("本机已有配对记录，请核对默认设备")
+            if action == "enroll":
+                pending = Enrollment(login_key(folder, identity))
+                invitation = dict(code=pending.code, fingerprint=fingerprint(pending.code))
+            else:
+                if pending is None:
+                    raise ValueError("申请已失效，请重新申请")
+                host, secret = pending.open(login_key(folder, identity), approval)
+                if cfg["hostname"] == "as2-edu":
+                    create(folder, identity, host)
+                    cfg = settings()
+                    check_enrollment_target(cfg, identity)
+                known = folder / "as2_edu_known_hosts"
+                if not known.is_file() or f"{BOARD} {host}" not in known.read_text().splitlines():
+                    raise ValueError("授权设备与本机主机记录不一致，请管理员核对")
+                save_pairing(pairing, secret)
+                pending = None
         if action == "change":
             change(folder, editable_key(folder, cfg), identity, previous)
             cfg = settings()
@@ -135,8 +162,7 @@ def setup(action, identity="", public="", previous="", *, target=None):
     configured = cfg["hostname"] != "as2-edu"
     valid = (cfg["hostname"], cfg["user"], cfg["port"]) == (BOARD, "unitree", "22")
     key = Path(cfg.get("identityfile", "")).expanduser()
-    pairing = directory("default") / "ssh.key"
-    result = dict(configured=configured, valid=valid, keys=identities(folder),
+    result = dict(**invitation, configured=configured, valid=valid, keys=identities(folder),
                   editable=editable_key(folder, cfg) is not None,
                   host=cfg["hostname"] if configured else BOARD,
                   user=cfg["user"] if configured else "unitree",

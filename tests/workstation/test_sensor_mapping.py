@@ -1,4 +1,6 @@
 """Verified onboard grid projection, without a device connection or persistent map writes."""
+import base64
+import zlib
 import hashlib
 import json
 from io import BytesIO
@@ -12,7 +14,7 @@ from tests.fixtures.as2_fixture import require_dds
 
 require_dds()
 import numpy as np
-from mapping.registration.builder import GridBuilder, segments, bag_scans
+from mapping.registration.builder import segments, bag_scans
 from mapping.jobs.map_jobs import Maps
 from mapping.registration.local_map import encode_cloud, verified_geometry
 from data.capture.record import DATA
@@ -39,8 +41,6 @@ class MapTest(unittest.TestCase):
     def test_reject_invalid_data(self):
         self.assertEqual(segments(list(enumerate([0, .2, 1.7, 1.9, 2.1, 1.2]))),
                          [(2, 1.7), (3, 1.9), (4, 2.1)])
-        with self.assertRaises(ValueError):
-            GridBuilder(.03)
         with self.assertRaises(ValueError):
             list(bag_scans("../"+BAG))
         with self.assertRaises(ValueError):
@@ -79,10 +79,12 @@ class MapTest(unittest.TestCase):
             rows[-1][0] += 10000000
         if not missing:
             doc = dict(job=job, pcd_sha256=digest, odom=len(rows), poses=rows)
-            if alignment is not None:
-                doc["alignment"] = alignment
+            doc["alignment"] = dict(alignment or dict(rotationDegrees=0., levelFromCameraInit=np.eye(3).tolist()),
+                                    lidarHeight=.35)
+            doc["rtabGrid"] = dict(yaml="image: map.pgm\nresolution: 0.05\norigin: [-1, -1, 0]\n",
+                                   pgm=base64.b64encode(zlib.compress(b"P5\n2 2\n255\n" + bytes([127,0,254,254]))).decode())
             (self.folder / (key + ".poses.json")).write_text(json.dumps(doc))
-        scans = [(i*.1, xyz-[i*.01, 0, 0], UP, 5) for i in range(5)]
+        scans = [(i*.1, 5) for i in range(5)]
         stats = dict(gaps=0, lag_ms=0)
         with patch("mapping.jobs.map_jobs.linked_recording", return_value=BAG), \
              patch("mapping.jobs.map_jobs.verify_recording", return_value=dict(imu=stats, cloud=stats)), \
@@ -118,7 +120,8 @@ class MapTest(unittest.TestCase):
         np.testing.assert_allclose(grid["track"], expected[:, :2])
         np.testing.assert_allclose(expected[:, 0], [.01, .02, .03, .04], atol=1e-6)
         np.testing.assert_allclose(expected[:, 2], .35, atol=.001)
-        self.assertGreater(grid["cells"]["occupied"], 0)
+        self.assertEqual(grid["resolution"], .05)
+        self.assertEqual(grid["pixels"], [254, 254, 127, 0])
         for field in ("cloudSha256", "registrationSha256", "trajectorySha256", "version", "algorithm"):
             with self.subTest(field=field), self.assertRaises(ValueError):
                 verified_geometry(folder, {**info, field:""}, grid["version"])
@@ -154,8 +157,7 @@ class MapTest(unittest.TestCase):
             except ValueError:
                 continue
             try:
-                self.assertGreaterEqual(first[3], 3)
-                self.assertGreater(len(first[1]), 0)
+                self.assertGreaterEqual(first[1], 3)
                 self.assertGreater(next(scans)[0], first[0])
             finally:
                 scans.close()

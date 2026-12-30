@@ -13,7 +13,7 @@ import sys
 import time
 
 import numpy as np
-from profile_as2 import PREVIEW_BYTES, TOPICS, isolate_replay, preview_count, ros_node, sample, stamp_ns
+from profile_as2 import TOPICS, isolate_replay, preview_count, ros_node, sample, stamp_ns
 
 
 def batches(folder):
@@ -49,16 +49,23 @@ def compressor():
 
 
 def compress(xyz, voxel):
-    # Bound decoded browser memory as well as on-air bytes for very dense grids.
+    # Match octreeFrame's decoded allocation bounds, independent of wire size.
     if len(xyz) > 1024**2:
         return None
-    out = ctypes.create_string_buffer(PREVIEW_BYTES)
-    size = compressor()(xyz, len(xyz), voxel, out, len(out))
-    if not size:
-        return None  # Retry the entire extent at a coarser resolution.
-    data = out.raw[:size]
+    # libpreview returns zero for a short destination. Grow the buffer, not
+    # the voxel width. The same ABI is used by previously built encoders.
+    capacity = 1140 + xyz.nbytes
+    while True:
+        out = ctypes.create_string_buffer(capacity)
+        size = compressor()(xyz, len(xyz), voxel, out, capacity)
+        if size:
+            break
+        capacity *= 2
+    data = out[:size]
     if size < 0 or preview_count(data) != len(xyz):
         raise ValueError('invalid PCL preview')
+    if int.from_bytes(data[100:108], 'little') > 1024**2:
+        return None
     return data
 
 

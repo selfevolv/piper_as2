@@ -71,12 +71,16 @@ def capture(folder):
         first,last,total = db.execute('SELECT min(timestamp),max(timestamp),count(*) FROM messages').fetchone()
         if not total:
             raise ValueError('no JT128 data received')
-        info = dict(version=3,storage_identifier='sqlite3',relative_file_paths=[path.name],
-                    duration=dict(nanoseconds=last-first),starting_time=dict(nanoseconds_since_epoch=first),
-                    message_count=total,topics_with_message_count=entries,
-                    compression_format='',compression_mode='')
-        (folder/'metadata.yaml').write_text(yaml.safe_dump(dict(rosbag2_bagfile_information=info)))
+        metadata(path, first, last, total, entries)
         print('recorded',entries,flush=True)
+
+
+def metadata(path, first, last, total, entries):
+    info = dict(version=3,storage_identifier='sqlite3',relative_file_paths=[path.name],
+                duration=dict(nanoseconds=last-first),starting_time=dict(nanoseconds_since_epoch=first),
+                message_count=total,topics_with_message_count=entries,
+                compression_format='',compression_mode='')
+    (path.parent/'metadata.yaml').write_text(yaml.safe_dump(dict(rosbag2_bagfile_information=info)))
 
 
 if __name__ == '__main__':

@@ -12,8 +12,10 @@ from time import monotonic
 from data.library.file_digest import sha256
 from mapping.registration.local_map import open_map
 from runtime.config.runtime_config import MAPS
+from mapping.capture.rgb_stream import Receiver
 
 RECORD = re.compile(r"record-[0-9a-f]{12}")
+WINDOW = 6  # In-flight fragments per request, shared with onboard/mapping/fastlio/slam.py.
 
 
 class CaptureGrid:
@@ -70,7 +72,7 @@ def preview_track(encoded):
 
 def preview_payload(meta, raw):
     """Keep the PCL frame compressed through the local HTTP/WebSocket hops."""
-    if not raw or len(raw) > 6*6144 or hashlib.sha256(raw).hexdigest() != meta.get("sha"):
+    if not raw or len(raw) != meta.get("size") or hashlib.sha256(raw).hexdigest() != meta.get("sha"):
         return None
     if meta.get("encoding") == "pcl-octree":
         if (len(raw) < 1140 or not raw.startswith(b"<PCL-OCT-COMPRESSED>") or raw[24:27] != b"\x01\x01\x00"
@@ -91,7 +93,7 @@ class MapTransfer:
         self.block = meta["block"]
         if (not isinstance(self.sha, str) or not re.fullmatch("[0-9a-f]{64}", self.sha)
                 or any(type(v) is not int for v in (self.size, self.points, self.block))
-                or self.block != 6144 or self.points <= 0
+                or self.block <= 0 or self.points <= 0
                 or self.size <= 0):
             raise ValueError("无效的机载地图清单")
         self.count = (self.size + self.block - 1) // self.block
@@ -103,17 +105,20 @@ class MapTransfer:
         """Called from the WebRTC callback. Ignore stale maps and malformed blocks."""
         try:
             tag, sha, index, encoded = message.split(" ", 3)
-            if tag != "AS2PCD" or sha != self.sha or len(encoded) > 8192:
+            if tag != "AS2PCD" or sha != self.sha:
                 return
             i = int(index)
-            if not 0 <= i < self.count:
+            if not self.first <= i < min(self.count, self.first + WINDOW):
+                return
+            expected = min(self.block, self.size - i*self.block)
+            if len(encoded) != 4*((expected+2)//3):
                 return
             data = base64.b64decode(encoded, validate=True)
         except ValueError:
             return
-        if len(data) == min(self.block, self.size - i*self.block):
+        if len(data) == expected:
             with self.changed:
-                if self.first <= i < self.first + 6:
+                if self.first <= i < self.first + WINDOW:
                     self.parts[i] = data
                     self.changed.notify_all()
 
@@ -131,15 +136,19 @@ class MapTransfer:
             output.truncate(self.received)
             output.seek(0)
             sha256(output, digest)
-            self._receive_windows(send, output, digest, timeout)
+            for chunk in self.chunks(send, timeout):
+                output.write(chunk)
+                digest.update(chunk)
+                self.received += len(chunk)
         if digest.hexdigest() != self.sha:
             partial.unlink(missing_ok=True)
             raise ValueError("点云 SHA-256 校验失败")
 
-    def _receive_windows(self, send, output, digest, timeout):
+    def chunks(self, send, timeout=1.4):
+        """Retry from the first missing fragment. Keep out-of-order arrivals."""
         while self.first < self.count:
             start = self.first
-            end = min(self.count, start + 6)
+            end = min(self.count, start + WINDOW)
             for _ in range(4):
                 send(f"read/{self.sha}/{start}")
                 with self.changed:
@@ -152,16 +161,14 @@ class MapTransfer:
                         break
             else:
                 raise TimeoutError(f"点云分块 {start} 未收到")
-            for chunk in chunks:
-                output.write(chunk)
-                digest.update(chunk)
-                self.received += len(chunk)
+            yield from chunks
 
 
 class SlamSession:
     """One subscription per live connection, lazy until the acquisition page opens."""
 
-    def __init__(self, conn, motion_busy, folder=MAPS, *, capture_grid=None):
+    def __init__(self, conn, motion_busy, folder=MAPS, *, capture_grid=None, stop_pending=lambda: False,
+                 rgb_tunnel=None):
         self.conn, self.motion_busy = conn, motion_busy
         self.capture_grid = capture_grid
         self.folder = folder
@@ -173,6 +180,9 @@ class SlamSession:
         self.snapshot = (None, None, None)
         self.closed = Event()
         self.wake = Event()
+        self.stop_pending = stop_pending
+        self.rgb = Receiver(conn, lambda: stop_pending() or bool(self.pending and self.pending[1] > monotonic()),
+                            tunnel=rgb_tunnel)
         self.unsubscribe = conn.subscribe(USLAM_REPORT, self.receive)
         self.thread = Thread(target=self.poll, daemon=True, name="as2-map")
         self.thread.start()
@@ -180,6 +190,7 @@ class SlamSession:
     def close(self):
         self.closed.set()
         self.wake.set()
+        self.rgb.close()
         self.unsubscribe()
         self.thread.join(timeout=2)
 
@@ -204,6 +215,7 @@ class SlamSession:
                 if self.capture_grid:
                     self.capture_grid.observe(state)
                 self.last = monotonic(), state
+                self.rgb.observe(state)
                 if (pending := self.pending) and state.get("phase") != pending[0]:
                     self.pending = None
                 # The callback also delivers the blocks. Never wait for a
@@ -263,8 +275,6 @@ class SlamSession:
             return
         meta = state["preview"]
         transfer = MapTransfer(meta)
-        if transfer.count > 6:
-            return
         if self.snapshot[:2] == (job,transfer.sha):
             # Moving through known cells can leave the compressed octree
             # unchanged. Refresh its position without another block request.
@@ -272,17 +282,18 @@ class SlamSession:
             if "track" in payload:
                 self.snapshot = job, transfer.sha, dict(payload, track=preview_track(meta.get("track")))
             return
-        # One bounded window per snapshot, even while walking. Drop incomplete
-        # previews instead of retrying on the shared control connection.
+        def request(command):
+            latest = self.last[1]
+            if (self.closed.is_set() or self.pending or self.stop_pending()
+                    or latest.get("job") != job or latest.get("phase") != "recording"):
+                raise InterruptedError("已暂停预览回传")
+            self.send(command, preview=True)
+
         self.preview_transfer = transfer
         try:
-            self.send(f"read/{transfer.sha}/0", preview=True)
-            with transfer.changed:
-                if not transfer.changed.wait_for(lambda: len(transfer.parts) == transfer.count, .45):
-                    return
-                raw = b"".join(transfer.parts[i] for i in range(transfer.count))
+            raw = b"".join(transfer.chunks(request))
             payload = preview_payload(meta, raw)
-            if payload and self.last[1].get("job") == job:
+            if payload and self.last[1].get("job") == job and self.last[1].get("phase") == "recording":
                 self.snapshot = job, transfer.sha, payload
         finally:
             self.preview_transfer = None
@@ -337,7 +348,12 @@ class SlamSession:
             expected, until = pending
             if phase != expected or now >= until:
                 self.pending = None
-        data = {k:state[k] for k in ("phase","job","limit","duration","build","rawBytes","captureOptions","liveMapping","cleanupOptions","cleanPreview","seconds","frames","imu","size","points","error","algorithm","cleanup","cameraClock") if k in state}
+        data = {k:state[k] for k in ("phase","job","limit","duration","build","rawBytes","captureOptions",
+                "liveMapping","cleanupOptions","cleanPreview","seconds","frames","imu","size","points",
+                "error","algorithm","cleanup","cameraClock","cameraFrames","rgbMapping","rgb","level",
+                "manualStop","rgbFrames","rgbTime","rgbPoints","rgbComplete","rgbError","rgbAge") if k in state}
+        if data.get("rgb"):
+            data.update(self.rgb.report(data.get("job")))
         transfer = self.transfer
         if transfer:
             data.update(phase="syncing", received=transfer.received, size=transfer.size)

@@ -1,5 +1,7 @@
 """Read local occupancy grids, their source files and optional reference matches."""
+import base64
 import hashlib
+import zlib
 from io import BytesIO
 import json
 from pathlib import Path
@@ -65,6 +67,24 @@ def read_map(folder=MAP, *, max_cells=None, preview=False, scene=False, include_
     if include_format:
         result["imageFormat"] = image.suffix[1:].upper()
     return result
+
+
+def rtab_grid(payload):
+    """Decode the paired PGM/YAML without following paths from the manifest."""
+    if not isinstance(payload, dict):
+        raise ValueError("机载结果缺少 RTAB-Map 原生栅格，请同步新版建图任务")
+    try:
+        meta = _metadata(payload["yaml"].encode("ascii"))
+        stream = zlib.decompressobj()
+        pgm = stream.decompress(base64.b64decode(payload["pgm"], validate=True), 16*1024**2 + 1024)
+    except (AttributeError, KeyError, TypeError, ValueError, zlib.error) as exc:
+        raise ValueError("RTAB-Map 栅格传输格式错误") from exc
+    if not stream.eof or stream.unused_data or meta.get("image") != "map.pgm" or not pgm.startswith(b"P5"):
+        raise ValueError("RTAB-Map 栅格不完整")
+    grid = _decode(BytesIO(pgm), meta, max_cells=None, preview=False, scene=False, include_pixels=True)
+    if grid["resolution"] != .05:
+        raise ValueError("RTAB-Map 栅格分辨率与机载配置不匹配")
+    return grid
 
 
 def scene_grid(files, version, *, include_pixels):

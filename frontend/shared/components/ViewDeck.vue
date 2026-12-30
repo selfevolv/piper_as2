@@ -52,7 +52,10 @@ function reveal(id){
     else toggle(id)
   }
 }
-defineExpose({reveal})
+defineExpose({reveal,focusView(id){
+  reveal(id)
+  if(state.value.ids.length>1)focus.value=id
+}})
 function zoom(id){
   menu.value=''
   if(state.value.ids.length>1)focus.value=focus.value?'':id

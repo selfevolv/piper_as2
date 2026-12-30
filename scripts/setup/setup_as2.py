@@ -6,6 +6,11 @@ import shutil
 import subprocess
 from pathlib import Path
 
+if __package__:
+    from . import setup_kcp
+else:
+    import setup_kcp
+
 BASE = Path(__file__).resolve().parents[2]
 SDK = "814556d15970dd2ecf1c9984e845ca02ab07e206"
 ENVIRONMENTS = {
@@ -14,6 +19,20 @@ ENVIRONMENTS = {
     "sim": (".venvs/sim", "3.12"),
 }
 INTERPRETER = "Scripts/python.exe" if os.name == "nt" else "bin/python"
+NPM = "npm.cmd" if os.name == "nt" else "npm"
+
+
+def check_tools(component):
+    tools = [] if component == "ui" else ["uv"]
+    if component in ("workbench", "ui"):
+        tools.extend(("node", NPM))
+    if component == "dds":
+        tools.append("git")
+    missing = [tool for tool in tools if not shutil.which(tool)]
+    if missing:
+        raise SystemExit(f"Missing tools on PATH for {component}: {', '.join(missing)}. See README.md.")
+    if component in ("workbench", "webrtc"):
+        setup_kcp.check_toolchain()
 
 
 def run(*cmd):
@@ -21,7 +40,7 @@ def run(*cmd):
 
 
 def setup_ui():
-    npm = shutil.which("npm.cmd" if os.name == "nt" else "npm") or "npm"
+    npm = shutil.which(NPM) or NPM
     run(npm, "--prefix", "dependencies/node", "ci", "--no-audit", "--no-fund", "--cache", str(BASE / ".cache/npm"))
     run(npm, "--prefix", "dependencies/node", "run", "build")
 
@@ -42,6 +61,8 @@ def install(name):
     run("uv", "pip", "install", "--python", str(python), *target, "-r", f"dependencies/python/{name}.txt")
     if name == "dds":
         setup_sdk(python)
+    if name == "webrtc":
+        setup_kcp.build()
 
 
 def setup_sdk(python):
@@ -72,7 +93,13 @@ def main():
     parser.add_argument("component", nargs="?", default="workbench",
                         choices=["workbench", "ui", *ENVIRONMENTS, "scenes"],
                         help="workbench installs WebRTC, UI and DDS. Models and PCL are separate.")
-    component = parser.parse_args().component
+    parser.add_argument("--check", action="store_true", help="Check required commands without installing anything.")
+    args = parser.parse_args()
+    component = args.component
+    check_tools(component)
+    if args.check:
+        print(f"{component}: required commands found")
+        return
     if component == "workbench":
         install("webrtc")
         setup_ui()
