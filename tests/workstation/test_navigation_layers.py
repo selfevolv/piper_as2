@@ -141,7 +141,9 @@ class LayerTransportTests(unittest.TestCase):
         client.action(dict(op="status"), follow=True)
         self.assertEqual(len(sent), 1)
         clock.return_value = 3.7
-        self.assertNotIn("occupied", client.snapshot()["localView"])
+        stale = client.snapshot()
+        self.assertTrue(stale["stale"])
+        self.assertNotIn("localView", stale)
         old = begin(4, "old")
         begin(4.1, "new", "B")
         client.receive(old)
